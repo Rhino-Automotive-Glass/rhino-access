@@ -28,7 +28,7 @@ Copy `.env.local.example` to `.env.local`. Required values from Supabase dashboa
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable anon key
 - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-only, bypasses RLS)
-- `NEXT_PUBLIC_SITE_URL` — Canonical site URL for links in auth emails. **Must be set explicitly in every environment, including Vercel production.** Nothing auto-sets it. `app/lib/auth/siteUrl.ts` falls back to `VERCEL_URL` and then to `http://localhost:3000`; the `VERCEL_URL` fallback yields the deployment-specific hostname (`rhino-access-<hash>.vercel.app`), not the production domain, so invite links built from it are unstable. When it was unset in production, invite emails pointed at `http://localhost:3000` and were unusable for the recipient.
+- `NEXT_PUBLIC_SITE_URL` — Optional base URL for the admin invite link. Unset on Vercel: `app/lib/auth/siteUrl.ts` then uses `VERCEL_PROJECT_PRODUCTION_URL` (the production domain, set on every deployment), so invites from previews also link to production, whose `/auth/callback` is the allowlisted one. Without either it falls back to `VERCEL_URL` and then `http://localhost:3000`. When invites were built from `localhost` in production they were unusable for the recipient.
 
 ## Architecture
 
@@ -45,24 +45,27 @@ Three Supabase client variants used depending on context:
 - `admin.ts` — Admin client (uses service role key, bypasses RLS; server-only for `auth.admin.*` calls)
 
 ### Authentication (`app/lib/auth/`)
+- **Auth comes from `@rhino-automotive-glass/auth-ui`** (0.7.2+), the shared package used by every Rhino app (source: `../rhino-auth-ui`; integration standard in its `skills/rhino-auth-ui/SKILL.md`). Do not copy its logic back into this app.
+  - Forms: `app/(auth)/layout.tsx` renders `AuthLayout` once for `/login`, `/signup`, `/forgot-password` and `/reset-password`; the pages render `LoginForm`, `SignupForm`, `ForgotPasswordForm` and `UpdatePasswordForm` with the browser Supabase client. `/account/password` (dashboard group) renders `ChangePasswordForm`, which checks the current password with a sign-in before changing it.
+  - `app/globals.css` must keep `@import "@rhino-automotive-glass/auth-ui/styles.css";` right after Tailwind, or the forms render unstyled.
+  - Server entry `@rhino-automotive-glass/auth-ui/server`: `app/auth/callback/route.ts` is `createAuthCallbackHandler({ createClient })`, and `proxy.ts` is `createAuthProxy`.
 - `actions.ts` — Server action (`'use server'`) for `signOut`
-- **Auth UI comes from `@rhino-automotive-glass/auth-ui`**, the shared package used by the sibling Rhino apps (source: `../rhino-auth-ui`). `app/(auth)/layout.tsx` wraps `/login`, `/signup`, `/forgot-password`, and `/reset-password` in its `AuthLayout`; the pages render `LoginForm`, `SignupForm`, `ForgotPasswordForm`, and `UpdatePasswordForm` with the browser Supabase client. `app/globals.css` must keep `@import "@rhino-automotive-glass/auth-ui/styles.css";` or Tailwind will not scan the package and its classes are dropped.
-- `SignupForm` and `ForgotPasswordForm` are passed `redirectTo` = `<origin>/api/auth/confirm` explicitly. The package default (`/auth/callback`) does not exist in this app.
-- `constants.ts` — Route paths and error message constants
-- `siteUrl.ts` — `getSiteUrl()`, the single source for the base URL used in auth email links
+- `constants.ts` — `SIGNUP_ENABLED` and the `MIN_PASSWORD_LENGTH` (8) re-export. Server code imports `MIN_PASSWORD_LENGTH` from `/server`, not from the client entry.
+- `siteUrl.ts` — `getSiteUrl()`, the base URL for the admin invite link
 - **Public signup is temporarily open**, controlled by `SIGNUP_ENABLED` in `app/lib/auth/constants.ts`. Set it to `false` to return to invite-only: `/signup` then 404s and the login page shows the invitation notice instead of the signup link. Admin invites via `POST /api/admin/users/invite` work either way. Production removed `on_auth_user_created` in migration 018, so self-signed-up accounts have **no role and no permissions** until an admin assigns one on `/users/[id]`.
-- **Two auth entry points, for two different flows:**
-  - `app/api/auth/callback/route.ts` — PKCE / OAuth. Reads `?code=` and calls `exchangeCodeForSession`.
-  - `app/api/auth/confirm/route.ts` — email links (invite, signup, magic link, recovery, email change). Reads `?token_hash=` + `?type=` and calls `verifyOtp`.
-- **The Supabase email templates must link to `/api/auth/confirm` with the token hash as a query param, built from `{{ .RedirectTo }}`:**
+- **Email links all land on `/auth/callback`.** It verifies `token_hash` links and PKCE `code` links, sends `type=recovery` and `type=invite` to `/reset-password` and everything else to `/`, and sends failures to `/login?error=<code>`. The login page renders `<AuthCallbackError />`, which shows a fixed message per code, never the raw query value.
+  - `SignupForm` and `ForgotPasswordForm` get no `redirectTo`: the package default `${origin}/auth/callback` is the callback. Never pass `resetPath`.
+  - The admin invite passes `redirectTo: ${getSiteUrl()}/auth/callback`.
+- **Proxy (`proxy.ts`):** guest-only pages send signed-in users to `/`; `/auth/*` and `/reset-password` are open; every other page sends signed-out users to `/login`. `/api/*` is not redirected: API routes check the session themselves and answer 401/403 JSON.
+- **The shared Supabase email templates build links from `{{ .RedirectTo }}`:**
   ```html
   <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=invite">Accept the invite</a>
   ```
   Two things this gets right, both learned the hard way:
   - **Not `{{ .ConfirmationURL }}`** — that returns the session in the URL **fragment** (`#access_token=…`). Fragments are never sent to the server, so a route handler structurally cannot read them.
-  - **Not `{{ .SiteURL }}`** — several apps share this Supabase project, but there is only **one** project-wide Site URL and **one** set of email templates. Site URL currently points at Rhino Code (`rhino-product-code-description.vercel.app`), so a `{{ .SiteURL }}`-based link sent Rhino Access invitees to that app, which answered `{"error":"Unauthorized"}`. `{{ .RedirectTo }}` resolves to the `redirectTo` the *calling* app passed, so one shared template serves every app.
+  - **Not `{{ .SiteURL }}`** — several apps share this Supabase project, but there is only **one** project-wide Site URL and **one** set of email templates. Site URL currently points at Rhino Code (`rhino-product-code-description.vercel.app`), so a `{{ .SiteURL }}`-based link sent Rhino Access invitees to that app. `{{ .RedirectTo }}` resolves to the `redirectTo` the *calling* app passed, so one shared template serves every app.
 - Because the template appends `?token_hash=…`, the `redirectTo` passed from code must carry **no query string of its own** — otherwise the link gets two `?`.
-- Any `redirectTo` / `emailRedirectTo` URL must appear in the project's Auth **Redirect URLs** allowlist. An unlisted value is silently dropped in favour of Site URL — which lands you back on the wrong app with no error explaining why.
+- Any `redirectTo` / `emailRedirectTo` URL must appear in the project's Auth **Redirect URLs** allowlist (`https://rhino-access.vercel.app/auth/callback` is listed). An unlisted value is silently dropped in favour of Site URL — which lands you back on the wrong app with no error explaining why.
 - `redirect()` throws `NEXT_REDIRECT` internally — do NOT wrap server action calls in try/catch or it will flash an error before the redirect completes
 
 ### Supabase TypeScript Gotcha
@@ -176,7 +179,7 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 2. Supabase sends invite email via `adminClient.auth.admin.inviteUserByEmail()`
 3. User's role is assigned immediately in `user_roles`
 4. Accounts created directly in the shared project remain without a role until an admin assigns one; production removed `on_auth_user_created` in migration 018
-5. While `SIGNUP_ENABLED` is on, users can also self-register at `/signup`. They confirm via the email link (→ `/api/auth/confirm`), land on the dashboard with no permissions, and wait for an admin to assign a role
+5. While `SIGNUP_ENABLED` is on, users can also self-register at `/signup`. They confirm via the email link (→ `/auth/callback`), land on the dashboard with no permissions, and wait for an admin to assign a role
 
 ### User Deletion
 
@@ -256,7 +259,10 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 |-------|--------|-------------|
 | `/login` | Public | Email/password login |
 | `/signup` | Public while `SIGNUP_ENABLED` | Self-signup; account has no role until an admin assigns one |
+| `/forgot-password`, `/reset-password` | Public | Password reset request and new password (from the email link) |
+| `/auth/callback` | Public | Email-link callback (`@rhino-automotive-glass/auth-ui/server`) |
 | `/` | Authenticated | Dashboard — user info, permission summary, quick actions |
+| `/account/password` | Authenticated | Change password (current password required) |
 | `/users` | `manage_users` | User list with search, invite modal, remove button |
 | `/users/[id]` | `manage_users` | User detail: role selector, permission matrix, remove |
 | `/apps` | `manage_users` | Per-app overview (permission and user counts) |

@@ -56,24 +56,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Several apps share this Supabase project, but the project has a single
-    // Site URL and a single set of email templates. Site URL points at another
-    // app, so a template built on {{ .SiteURL }} sends Rhino Access invitees to
-    // the wrong domain. The Invite template therefore builds its link from
-    // {{ .RedirectTo }} — this value — which makes the shared template work for
-    // whichever app sent the invite.
-    //
-    // Keep this URL free of query parameters: the template appends its own
-    // (?token_hash=...&type=invite), so anything here would produce a second
-    // '?' and a malformed link.
-    //
-    // It must also match the project's Auth "Redirect URLs" allowlist. An
-    // unlisted redirect is silently dropped in favour of Site URL, which is
-    // exactly the failure this is working around.
+    // The shared Invite template builds its link as
+    // {{ .RedirectTo }}?token_hash=...&type=invite, so this must be the app's
+    // callback with no query string of its own. /auth/callback sends invited
+    // users to /reset-password to choose their first password. The URL must be
+    // in the project's Auth "Redirect URLs" allowlist; an unlisted one is
+    // replaced by the Site URL, which belongs to another Rhino app.
     const siteUrl = getSiteUrl();
     const { data, error } = await adminClient.auth.admin.inviteUserByEmail(
       email,
-      { redirectTo: `${siteUrl}/api/auth/confirm` }
+      { redirectTo: `${siteUrl}/auth/callback` }
     );
 
     if (error) {

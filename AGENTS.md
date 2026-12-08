@@ -26,7 +26,7 @@ Copy `.env.local.example` to `.env.local`. Required values from Supabase dashboa
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable anon key
 - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-only, bypasses RLS)
-- `NEXT_PUBLIC_SITE_URL` — Site URL for email redirects (auto-set on Vercel via `VERCEL_URL`)
+- `NEXT_PUBLIC_SITE_URL` — Optional base URL for the admin invite link. Unset on Vercel, `app/lib/auth/siteUrl.ts` uses `VERCEL_PROJECT_PRODUCTION_URL` (production domain), then `VERCEL_URL`, then `http://localhost:3000`.
 
 ## Architecture
 
@@ -43,9 +43,27 @@ Three Supabase client variants used depending on context:
 - `admin.ts` — Admin client (uses service role key, bypasses RLS; server-only for `auth.admin.*` calls)
 
 ### Authentication (`app/lib/auth/`)
-- `actions.ts` — Server actions (`'use server'`) for `signIn`, `signUp`, `signOut`
-- `constants.ts` — Route paths and error message constants
-- OAuth callback at `app/api/auth/callback/route.ts`
+- **Auth comes from `@rhino-automotive-glass/auth-ui`** (0.7.2+), the shared package used by every Rhino app (source: `../rhino-auth-ui`; integration standard in its `skills/rhino-auth-ui/SKILL.md`). Do not copy its logic back into this app.
+  - Forms: `app/(auth)/layout.tsx` renders `AuthLayout` once for `/login`, `/signup`, `/forgot-password` and `/reset-password`; the pages render `LoginForm`, `SignupForm`, `ForgotPasswordForm` and `UpdatePasswordForm` with the browser Supabase client. `/account/password` (dashboard group) renders `ChangePasswordForm`, which checks the current password with a sign-in before changing it.
+  - `app/globals.css` must keep `@import "@rhino-automotive-glass/auth-ui/styles.css";` right after Tailwind, or the forms render unstyled.
+  - Server entry `@rhino-automotive-glass/auth-ui/server`: `app/auth/callback/route.ts` is `createAuthCallbackHandler({ createClient })`, and `proxy.ts` is `createAuthProxy`.
+- `actions.ts` — Server action (`'use server'`) for `signOut`
+- `constants.ts` — `SIGNUP_ENABLED` and the `MIN_PASSWORD_LENGTH` (8) re-export. Server code imports `MIN_PASSWORD_LENGTH` from `/server`, not from the client entry.
+- `siteUrl.ts` — `getSiteUrl()`, the base URL for the admin invite link
+- **Public signup is temporarily open**, controlled by `SIGNUP_ENABLED` in `app/lib/auth/constants.ts`. Set it to `false` to return to invite-only: `/signup` then 404s and the login page shows the invitation notice instead of the signup link. Admin invites via `POST /api/admin/users/invite` work either way. Production removed `on_auth_user_created` in migration 018, so self-signed-up accounts have **no role and no permissions** until an admin assigns one on `/users/[id]`.
+- **Email links all land on `/auth/callback`.** It verifies `token_hash` links and PKCE `code` links, sends `type=recovery` and `type=invite` to `/reset-password` and everything else to `/`, and sends failures to `/login?error=<code>`. The login page renders `<AuthCallbackError />`, which shows a fixed message per code, never the raw query value.
+  - `SignupForm` and `ForgotPasswordForm` get no `redirectTo`: the package default `${origin}/auth/callback` is the callback. Never pass `resetPath`.
+  - The admin invite passes `redirectTo: ${getSiteUrl()}/auth/callback`.
+- **Proxy (`proxy.ts`):** guest-only pages send signed-in users to `/`; `/auth/*` and `/reset-password` are open; every other page sends signed-out users to `/login`. `/api/*` is not redirected: API routes check the session themselves and answer 401/403 JSON.
+- **The shared Supabase email templates build links from `{{ .RedirectTo }}`:**
+  ```html
+  <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=invite">Accept the invite</a>
+  ```
+  Two things this gets right, both learned the hard way:
+  - **Not `{{ .ConfirmationURL }}`** — that returns the session in the URL **fragment** (`#access_token=…`). Fragments are never sent to the server, so a route handler structurally cannot read them.
+  - **Not `{{ .SiteURL }}`** — several apps share this Supabase project, but there is only **one** project-wide Site URL and **one** set of email templates. Site URL currently points at Rhino Code (`rhino-product-code-description.vercel.app`), so a `{{ .SiteURL }}`-based link sent Rhino Access invitees to that app. `{{ .RedirectTo }}` resolves to the `redirectTo` the *calling* app passed, so one shared template serves every app.
+- Because the template appends `?token_hash=…`, the `redirectTo` passed from code must carry **no query string of its own** — otherwise the link gets two `?`.
+- Any `redirectTo` / `emailRedirectTo` URL must appear in the project's Auth **Redirect URLs** allowlist (`https://rhino-access.vercel.app/auth/callback` is listed). An unlisted value is silently dropped in favour of Site URL — which lands you back on the wrong app with no error explaining why.
 - `redirect()` throws `NEXT_REDIRECT` internally — do NOT wrap server action calls in try/catch or it will flash an error before the redirect completes
 
 ### Supabase TypeScript Gotcha
@@ -219,8 +237,11 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 | Route | Access | Description |
 |-------|--------|-------------|
 | `/login` | Public | Email/password login |
-| `/signup` | Public | Account registration |
+| `/signup` | Public while `SIGNUP_ENABLED` | Self-signup; account has no role until an admin assigns one |
+| `/forgot-password`, `/reset-password` | Public | Password reset request and new password (from the email link) |
+| `/auth/callback` | Public | Email-link callback (`@rhino-automotive-glass/auth-ui/server`) |
 | `/` | Authenticated | Dashboard — user info, permission summary, quick actions |
+| `/account/password` | Authenticated | Change password (current password required) |
 | `/users` | `manage_users` | User list with search, invite modal, remove button |
 | `/users/[id]` | `manage_users` | User detail: role selector, permission matrix, remove |
 | `/apps` | `manage_users` | Per-app overview (permission and user counts) |

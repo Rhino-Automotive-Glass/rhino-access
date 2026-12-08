@@ -5,20 +5,10 @@
 // have no permissions until an admin assigns one.
 export const SIGNUP_ENABLED = true
 
-export const AUTH_ROUTES = {
-  public: ['/login', '/signup', '/forgot-password', '/reset-password'],
-  protected: ['/'],
-  login: '/login',
-  signup: '/signup',
-  forgotPassword: '/forgot-password',
-  resetPassword: '/reset-password',
-  dashboard: '/',
-} as const
-
-export const AUTH_ERRORS = {
-  invalidCredentials: 'Invalid email or password',
-  emailExists: 'An account with this email already exists',
-  weakPassword: 'Password must be at least 6 characters',
-  invalidEmail: 'Please enter a valid email address',
-  networkError: 'Unable to connect. Please try again.',
-} as const
+/**
+ * Passed to SignupForm, UpdatePasswordForm and ChangePasswordForm (8, their
+ * default). Imported by client pages; server code imports it from
+ * '@rhino-automotive-glass/auth-ui/server' instead. Route classes, callback
+ * error messages and safe redirects live in the package, not here.
+ */
+export { MIN_PASSWORD_LENGTH } from '@rhino-automotive-glass/auth-ui'
