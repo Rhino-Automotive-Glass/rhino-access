@@ -26,7 +26,7 @@ Copy `.env.local.example` to `.env.local`. Required values from Supabase dashboa
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable anon key
 - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-only, bypasses RLS)
-- `NEXT_PUBLIC_SITE_URL` — Canonical site URL for the admin invite link. Must be set explicitly in every environment; `app/lib/auth/siteUrl.ts` falls back to `VERCEL_URL` (deployment-specific hostname) and then to `http://localhost:3000`.
+- `NEXT_PUBLIC_SITE_URL` — Optional base URL for the admin invite link. Unset on Vercel, `app/lib/auth/siteUrl.ts` uses `VERCEL_PROJECT_PRODUCTION_URL` (production domain), then `VERCEL_URL`, then `http://localhost:3000`.
 
 ## Architecture
 

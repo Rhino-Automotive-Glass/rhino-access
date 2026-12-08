@@ -28,7 +28,7 @@ Copy `.env.local.example` to `.env.local`. Required values from Supabase dashboa
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable anon key
 - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-only, bypasses RLS)
-- `NEXT_PUBLIC_SITE_URL` — Canonical site URL for links in auth emails. **Must be set explicitly in every environment, including Vercel production.** Nothing auto-sets it. `app/lib/auth/siteUrl.ts` falls back to `VERCEL_URL` and then to `http://localhost:3000`; the `VERCEL_URL` fallback yields the deployment-specific hostname (`rhino-access-<hash>.vercel.app`), not the production domain, so invite links built from it are unstable. When it was unset in production, invite emails pointed at `http://localhost:3000` and were unusable for the recipient.
+- `NEXT_PUBLIC_SITE_URL` — Optional base URL for the admin invite link. Unset on Vercel: `app/lib/auth/siteUrl.ts` then uses `VERCEL_PROJECT_PRODUCTION_URL` (the production domain, set on every deployment), so invites from previews also link to production, whose `/auth/callback` is the allowlisted one. Without either it falls back to `VERCEL_URL` and then `http://localhost:3000`. When invites were built from `localhost` in production they were unusable for the recipient.
 
 ## Architecture
 
