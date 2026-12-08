@@ -28,7 +28,8 @@ interface UserDetail {
   id: string;
   email: string;
   role_id: string;
-  role: RoleDef;
+  /** null when the user has no role yet. */
+  role: RoleDef | null;
   role_permission_ids: string[];
   assigned_at: string;
   created_at: string;
@@ -161,6 +162,12 @@ export default function UserDetailPage({
 
     if (res.ok) {
       setSelectedRoleId(roleId);
+      // Keep the badge in step with the selector.
+      setUserDetail((prev) =>
+        prev
+          ? { ...prev, role_id: roleId, role: roles.find((r) => r.id === roleId) ?? prev.role }
+          : prev
+      );
       toast('success', 'Role updated');
 
       const rpRes = await fetch(`/api/admin/roles/${roleId}/permissions`);
@@ -317,7 +324,10 @@ export default function UserDetailPage({
           <div className="flex items-center gap-4">
             {currentRoleIsAboveMe ? (
               <div className="flex items-center gap-3">
-                <RoleBadge roleName={userDetail.role.name} displayName={userDetail.role.display_name} />
+                <RoleBadge
+                  roleName={userDetail.role?.name ?? null}
+                  displayName={userDetail.role?.display_name ?? null}
+                />
                 <span className="text-xs text-slate-500">
                   You cannot change a role at or above your level
                 </span>
@@ -330,15 +340,24 @@ export default function UserDetailPage({
                   disabled={saving}
                   className="input-base max-w-xs"
                 >
+                  {/* Without this, a user with no role shows the first
+                      assignable role as selected, and picking that role
+                      fires no change. */}
+                  {selectedRoleId === '' && (
+                    <option value="" disabled>
+                      Choose a role…
+                    </option>
+                  )}
                   {assignableRoles.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.display_name}
                     </option>
                   ))}
                 </select>
-                {userDetail.role && (
-                  <RoleBadge roleName={userDetail.role.name} displayName={userDetail.role.display_name} />
-                )}
+                <RoleBadge
+                  roleName={userDetail.role?.name ?? null}
+                  displayName={userDetail.role?.display_name ?? null}
+                />
               </>
             )}
           </div>

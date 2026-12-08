@@ -42,7 +42,7 @@ export async function GET(
       .from('user_roles')
       .select('role_id, assigned_at, roles(id, name, display_name, hierarchy_level)')
       .eq('user_id', userId)
-      .single();
+      .maybeSingle();
 
     // Get the role's default permission IDs
     const roleId = roleData?.role_id;
@@ -59,18 +59,20 @@ export async function GET(
       );
     }
 
-    const defaultRole = {
-      id: '',
-      name: 'viewer',
-      display_name: 'Viewer',
-      hierarchy_level: 10,
-    };
-
+    // No user_roles row means no role. Production removed the default-role
+    // trigger (migration 018), so self-signed-up and directly created users have
+    // none until an admin assigns one. Report null; never present them as Viewer.
     return NextResponse.json({
       id: authUser.user.id,
       email: authUser.user.email ?? '',
       role_id: roleData?.role_id ?? '',
-      role: (roleData?.roles as unknown as typeof defaultRole) ?? defaultRole,
+      role:
+        (roleData?.roles as unknown as {
+          id: string;
+          name: string;
+          display_name: string;
+          hierarchy_level: number;
+        } | null) ?? null,
       role_permission_ids: rolePermissionIds,
       assigned_at: roleData?.assigned_at ?? authUser.user.created_at,
       created_at: authUser.user.created_at,

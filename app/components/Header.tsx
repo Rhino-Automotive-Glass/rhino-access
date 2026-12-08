@@ -78,9 +78,10 @@ export default function Header({ onSignOut }: { onSignOut: () => Promise<void> }
                 <span className="text-sm text-slate-600 hidden sm:block">
                   {user.email}
                 </span>
-                {role && (
-                  <RoleBadge roleName={role.name} displayName={role.display_name} />
-                )}
+                <RoleBadge
+                  roleName={role?.name ?? null}
+                  displayName={role?.display_name ?? null}
+                />
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   className="h-5 w-5 text-slate-600"

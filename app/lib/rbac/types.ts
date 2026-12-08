@@ -37,7 +37,8 @@ export interface ConnectedApp {
 export interface UserWithRole {
   id: string;
   email: string;
-  role: Role;
+  /** null when the user has no role yet (no user_roles row). */
+  role: Role | null;
   role_id: string;
   role_permission_ids: string[];
   assigned_at: string;
