@@ -1,6 +1,7 @@
 // Session refresh and page redirects come from @rhino-automotive-glass/auth-ui.
 // Guest-only pages (/login, /signup, /forgot-password) send signed-in users to
-// /; /auth/* and /reset-password are open; every other page needs sign-in.
+// /; /auth/* is open; /reset-password is open signed out and, signed in, only
+// right after a recovery or invite link; every other page needs sign-in.
 import { createAuthProxy } from '@rhino-automotive-glass/auth-ui/server'
 
 export const proxy = createAuthProxy({
