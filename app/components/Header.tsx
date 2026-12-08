@@ -111,6 +111,13 @@ export default function Header({ onSignOut }: { onSignOut: () => Promise<void> }
                     ))}
                     <hr className="my-1 border-slate-200" />
                   </div>
+                  <Link
+                    href="/account/password"
+                    className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 transition-colors"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Change Password
+                  </Link>
                   <button
                     onClick={() => {
                       setMenuOpen(false);

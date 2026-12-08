@@ -4,14 +4,12 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { UpdatePasswordForm } from '@rhino-automotive-glass/auth-ui'
 import { createClient } from '@/app/lib/supabase/client'
-
-/** Keep at or above the project's Auth minimum_password_length. */
-const MIN_PASSWORD_LENGTH = 8
+import { MIN_PASSWORD_LENGTH } from '@/app/lib/auth/constants'
 
 /**
- * Second half of the password reset flow. /api/auth/confirm has already
- * exchanged the recovery token for a session and redirected here; this page
- * sets the new password.
+ * Second half of password reset. /auth/callback has verified the recovery
+ * token, set the session cookies and redirected here. Without a session
+ * (expired, reused or other-browser link) the form shows its invalid-link state.
  */
 export default function ResetPasswordPage() {
   const supabase = createClient()

@@ -7,19 +7,6 @@ import { createClient } from '@/app/lib/supabase/client'
 export default function ForgotPasswordPage() {
   const supabase = createClient()
 
-  // The recovery email template links to {{ .RedirectTo }}?token_hash=...,
-  // handled by /api/auth/confirm, which routes type=recovery to
-  // /reset-password. So redirectTo must be passed explicitly, must carry no
-  // query string of its own, and must be allowlisted in Auth → Redirect URLs.
-  // Several apps share this Supabase project and its single Site URL points at
-  // another one, so relying on the package default would send Rhino Access
-  // users to the wrong route. Submission only happens in the browser, so the
-  // undefined value during server rendering is never used.
-  const redirectTo =
-    typeof window === 'undefined'
-      ? undefined
-      : `${window.location.origin}/api/auth/confirm`
-
   return (
     <div className="space-y-6">
       <div className="text-center">
@@ -31,11 +18,11 @@ export default function ForgotPasswordPage() {
         </p>
       </div>
 
-      <ForgotPasswordForm
-        supabase={supabase}
-        redirectTo={redirectTo}
-        className="max-w-none"
-      />
+      {/* No resetPath and no redirectTo. The shared email template appends
+          ?token_hash=...&type=recovery to ${origin}/auth/callback, and the
+          callback routes type=recovery to /reset-password. resetPath would add
+          ?next=... and break the link. */}
+      <ForgotPasswordForm supabase={supabase} className="max-w-none" />
 
       <Link
         href="/login"

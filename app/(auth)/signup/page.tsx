@@ -4,25 +4,12 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { SignupForm } from '@rhino-automotive-glass/auth-ui'
 import { createClient } from '@/app/lib/supabase/client'
-import { SIGNUP_ENABLED } from '@/app/lib/auth/constants'
-
-/** Keep in step with reset-password and the project's Auth minimum_password_length. */
-const MIN_PASSWORD_LENGTH = 8
+import { MIN_PASSWORD_LENGTH, SIGNUP_ENABLED } from '@/app/lib/auth/constants'
 
 export default function SignupPage() {
   if (!SIGNUP_ENABLED) notFound()
 
   const supabase = createClient()
-
-  // The confirmation email template links to {{ .RedirectTo }}?token_hash=...,
-  // handled by /api/auth/confirm. The package default (/auth/callback) does
-  // not exist in this app, so pass it explicitly. It must carry no query string
-  // and must be allowlisted in Auth → Redirect URLs. Submission only happens in
-  // the browser, so the undefined value during server rendering is never used.
-  const redirectTo =
-    typeof window === 'undefined'
-      ? undefined
-      : `${window.location.origin}/api/auth/confirm`
 
   return (
     <div className="space-y-6">
@@ -35,9 +22,11 @@ export default function SignupPage() {
         </p>
       </div>
 
+      {/* No redirectTo: the package default ${origin}/auth/callback is the
+          standard callback, and the shared email template appends
+          ?token_hash=... to it. */}
       <SignupForm
         supabase={supabase}
-        redirectTo={redirectTo}
         minLength={MIN_PASSWORD_LENGTH}
         className="max-w-none"
       />
