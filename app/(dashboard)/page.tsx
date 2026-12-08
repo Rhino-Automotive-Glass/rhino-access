@@ -108,7 +108,7 @@ export default function DashboardPage() {
               <div>
                 <span className="text-xs text-slate-500 uppercase tracking-wide">Role</span>
                 <div className="mt-1">
-                  {role && <RoleBadge roleName={role.name} displayName={role.display_name} />}
+                  <RoleBadge roleName={role?.name ?? null} displayName={role?.display_name ?? null} />
                 </div>
               </div>
             </div>

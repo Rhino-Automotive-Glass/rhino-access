@@ -11,8 +11,9 @@ interface UserRow {
   id: string;
   email: string;
   role_id: string;
-  role_name: string;
-  role_display_name: string;
+  /** null when the user has no role yet. */
+  role_name: string | null;
+  role_display_name: string | null;
   hierarchy_level: number;
   assigned_at: string;
   created_at: string;
@@ -124,7 +125,7 @@ export default function UsersPage() {
   const filtered = users.filter(
     (u) =>
       u.email.toLowerCase().includes(search.toLowerCase()) ||
-      u.role_display_name.toLowerCase().includes(search.toLowerCase())
+      (u.role_display_name ?? 'No role').toLowerCase().includes(search.toLowerCase())
   );
 
   const assignableRoles = roles.filter(

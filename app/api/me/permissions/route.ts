@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     .from('user_roles')
     .select('roles(id, name, display_name, hierarchy_level)')
     .eq('user_id', user.id)
-    .single();
+    .maybeSingle();
 
   // Get resolved permissions via safe current-user RPC
   const { data: perms, error } = await supabase.rpc('get_my_permissions');
@@ -48,12 +48,10 @@ export async function GET(request: NextRequest) {
     hierarchy_level: number;
   } | null;
 
-  const role = rolesJoin ?? {
-    id: '',
-    name: 'viewer',
-    display_name: 'Viewer',
-    hierarchy_level: 10,
-  };
+  // No user_roles row means no role. Production removed the default-role
+  // trigger (migration 018), so self-signed-up and directly created users have
+  // none until an admin assigns one. Report null; never present them as Viewer.
+  const role = rolesJoin ?? null;
 
   return NextResponse.json({
     user: { id: user.id, email: user.email },
