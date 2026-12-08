@@ -54,7 +54,6 @@ Three Supabase client variants used depending on context:
 - **Email links all land on `/auth/callback`.** It verifies `token_hash` links and PKCE `code` links, sends `type=recovery` and `type=invite` to `/reset-password` and everything else to `/`, and sends failures to `/login?error=<code>`. The login page renders `<AuthCallbackError />`, which shows a fixed message per code, never the raw query value.
   - `SignupForm` and `ForgotPasswordForm` get no `redirectTo`: the package default `${origin}/auth/callback` is the callback. Never pass `resetPath`.
   - The admin invite passes `redirectTo: ${getSiteUrl()}/auth/callback`.
-  - `app/api/auth/callback` and `app/api/auth/confirm` are legacy routes that run the same handler for links sent before the move. Remove them once those links have expired (24 h after deploy).
 - **Proxy (`proxy.ts`):** guest-only pages send signed-in users to `/`; `/auth/*` and `/reset-password` are open; every other page sends signed-out users to `/login`. `/api/*` is not redirected: API routes check the session themselves and answer 401/403 JSON.
 - **The shared Supabase email templates build links from `{{ .RedirectTo }}`:**
   ```html

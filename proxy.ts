@@ -7,9 +7,7 @@ export const proxy = createAuthProxy({
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!,
   supabaseKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
   // API routes check the session themselves (requireAuth / requirePermission)
-  // and answer 401/403 JSON, which a redirect to /login would break. The
-  // legacy email-link routes /api/auth/callback and /api/auth/confirm are
-  // reached signed out, so they must not be redirected either.
+  // and answer 401/403 JSON, which a redirect to /login would break.
   isProtected: (path) => !path.startsWith('/api/'),
 })
 
