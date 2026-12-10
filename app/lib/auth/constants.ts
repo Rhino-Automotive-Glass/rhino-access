@@ -7,7 +7,7 @@ export const SIGNUP_ENABLED = true
 
 /**
  * Passed to SignupForm, UpdatePasswordForm and ChangePasswordForm. Defined in
- * ./passwordLimits (6; the package default is 8), which server code imports
+ * ./passwordLimits (6, the same as the package default), which server code imports
  * directly. Route classes, callback error messages and safe redirects live in
  * the package, not here.
  */

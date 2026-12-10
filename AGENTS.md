@@ -48,7 +48,7 @@ Three Supabase client variants used depending on context:
   - `app/globals.css` must keep `@import "@rhino-automotive-glass/auth-ui/styles.css";` right after Tailwind, or the forms render unstyled.
   - Server entry `@rhino-automotive-glass/auth-ui/server`: `app/auth/callback/route.ts` is `createAuthCallbackHandler({ createClient })`, and `proxy.ts` is `createAuthProxy`.
 - `actions.ts` — Server action (`'use server'`) for `signOut`
-- `constants.ts` — `SIGNUP_ENABLED` and the `MIN_PASSWORD_LENGTH` (8) re-export. Server code imports `MIN_PASSWORD_LENGTH` from `/server`, not from the client entry.
+- `constants.ts` — `SIGNUP_ENABLED` and the `MIN_PASSWORD_LENGTH` (6) re-export from `passwordLimits.ts`, which server code imports directly.
 - `siteUrl.ts` — `getSiteUrl()`, the base URL for the admin invite link
 - **Public signup is temporarily open**, controlled by `SIGNUP_ENABLED` in `app/lib/auth/constants.ts`. Set it to `false` to return to invite-only: `/signup` then 404s and the login page shows the invitation notice instead of the signup link. Admin invites via `POST /api/admin/users/invite` work either way. Production removed `on_auth_user_created` in migration 018, so self-signed-up accounts have **no role and no permissions** until an admin assigns one on `/users/[id]`.
 - **Email links all land on `/auth/callback`.** It verifies `token_hash` links and PKCE `code` links, sends `type=recovery` and `type=invite` to `/reset-password` and everything else to `/`, and sends failures to `/login?error=<code>`. The login page renders `<AuthCallbackError />`, which shows a fixed message per code, never the raw query value.
