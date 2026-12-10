@@ -51,174 +51,320 @@
   --shadow-glass: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
 }
 
-/* Base Styles */
-* {
-  border-color: rgb(226 232 240);
+/* Base styles: in @layer base so Tailwind utilities override them.
+ * No global `* { border-color }`: every border in the app names its colour.
+ * Next's dev server (Turbopack) currently emits this block unlayered, where a
+ * catch-all border colour beat utilities like border-white/5 in dev only. */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    color: rgb(15 23 42);
+    background-color: rgb(248 250 252);
+    font-feature-settings: "rlig" 1, "calt" 1;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 }
 
-html {
-  scroll-behavior: smooth;
+/* Component Utilities
+ * Used only inside the signed-in shell (app/(dashboard)), which is dark: the
+ * launcher look from rhino-launcher. The auth pages use auth-ui's own classes.
+ */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    font-weight: 500;
+    transition: all 0.2s;
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+
+  .btn:focus-visible {
+    outline: 2px solid;
+    outline-offset: 2px;
+  }
+
+  .btn:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .btn-primary {
+    background-color: #2563eb;
+    color: white;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  }
+
+  .btn-primary:hover {
+    background-color: #3b82f6;
+  }
+
+  .btn-primary:focus-visible {
+    outline-color: #60a5fa;
+  }
+
+  .btn-accent {
+    background-color: #f97316;
+    color: white;
+  }
+
+  .btn-accent:hover {
+    background-color: #fb923c;
+  }
+
+  .btn-accent:focus-visible {
+    outline-color: #f97316;
+  }
+
+  .btn-secondary {
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .btn-secondary:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+
+  .btn-secondary:focus-visible {
+    outline-color: #94a3b8;
+  }
+
+  .btn-ghost {
+    background-color: transparent;
+    color: #cbd5e1;
+  }
+
+  .btn-ghost:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+
+  .btn-ghost:focus-visible {
+    outline-color: #94a3b8;
+  }
+
+  .btn-sm {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .btn-md {
+    padding: 0.625rem 1rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  .btn-lg {
+    padding: 0.75rem 1.5rem;
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+  }
+
+  .btn-xl {
+    padding: 1rem 2rem;
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+
+  /* Glass panel, as the launcher's cards. */
+  .card {
+    background-color: rgba(30, 41, 59, 0.4);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-radius: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .card-hover {
+    transition:
+      border-color 0.35s ease,
+      background-color 0.35s ease,
+      transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .card-hover:hover {
+    border-color: rgba(255, 255, 255, 0.14);
+    background-color: rgba(30, 41, 59, 0.6);
+    transform: translateY(-0.25rem);
+  }
+
+  .input-base {
+    width: 100%;
+    padding: 0.625rem 1rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    color: #f1f5f9;
+    background-color: rgba(15, 23, 42, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 0.5rem;
+    transition: all 0.2s;
+  }
+
+  .input-base::placeholder {
+    color: #64748b;
+  }
+
+  .input-base:focus {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+    border-color: transparent;
+  }
+
+  .input-base:disabled {
+    background-color: rgba(15, 23, 42, 0.3);
+    color: #64748b;
+  }
+
+  /* Native <option> lists don't inherit the translucent background. */
+  .input-base option {
+    background-color: #0f172a;
+    color: #f1f5f9;
+  }
+
+  /* ─── Signed-in shell (launcher look) ─── */
+  .app-shell {
+    color-scheme: dark;
+  }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    background-size: 72px 72px;
+  }
+
+  @keyframes blob-a {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50%      { transform: translate(-40px, -50px) scale(1.08); }
+  }
+  @keyframes blob-b {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50%      { transform: translate(45px, 35px) scale(0.95); }
+  }
+  @keyframes blob-c {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50%      { transform: translate(-25px, 40px) scale(1.04); }
+  }
+
+  .blob-a { animation: blob-a 18s ease-in-out infinite; }
+  .blob-b { animation: blob-b 22s ease-in-out infinite; animation-delay: -8s; }
+  .blob-c { animation: blob-c 15s ease-in-out infinite; animation-delay: -5s; }
+
+  @keyframes card-rise {
+    from { opacity: 0; transform: translateY(18px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .card-rise {
+    animation: card-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* App card: glass, with a per-app accent set through --card-accent. */
+  .app-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1.75rem;
+    background: rgba(30, 41, 59, 0.4);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 1.125rem;
+    text-decoration: none;
+    overflow: hidden;
+    transition:
+      border-color 0.35s ease,
+      box-shadow 0.35s ease,
+      background-color 0.35s ease,
+      transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* top accent glow line */
+  .app-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 15%;
+    right: 15%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--card-accent), transparent);
+    opacity: 0.55;
+  }
+
+  /* inner gradient that shows on hover */
+  .app-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(ellipse at top, color-mix(in srgb, var(--card-accent) 6%, transparent), transparent 70%);
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+
+  a.app-card:hover,
+  a.app-card:focus-visible {
+    border-color: color-mix(in srgb, var(--card-accent) 45%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--card-accent) 45%, transparent),
+      0 8px 40px color-mix(in srgb, var(--card-accent) 18%, transparent),
+      0 0 80px color-mix(in srgb, var(--card-accent) 18%, transparent);
+    background: rgba(30, 41, 59, 0.6);
+    transform: translateY(-4px);
+    outline: none;
+  }
+
+  a.app-card:hover::after,
+  a.app-card:focus-visible::after {
+    opacity: 1;
+  }
+
+  .card-title {
+    position: relative;
+    z-index: 1;
+    transition: color 0.3s ease;
+  }
+  a.app-card:hover .card-title,
+  a.app-card:focus-visible .card-title {
+    color: var(--card-accent);
+  }
+
+  .card-arrow {
+    position: relative;
+    z-index: 1;
+    transition:
+      transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+      color 0.3s ease;
+  }
+  a.app-card:hover .card-arrow,
+  a.app-card:focus-visible .card-arrow {
+    transform: translate(3px, -3px);
+    color: var(--card-accent);
+  }
+
+  .gradient-heading {
+    background: linear-gradient(120deg, #f1f5f9 25%, #fbbf24 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
 }
 
-body {
-  color: rgb(15 23 42);
-  background-color: rgb(248 250 252);
-  font-feature-settings: "rlig" 1, "calt" 1;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Component Utilities */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.5rem;
-  font-weight: 500;
-  transition: all 0.2s;
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-}
-
-.btn:focus {
-  outline: 2px solid;
-  outline-offset: 2px;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-.btn-primary {
-  background-color: #2563eb;
-  color: white;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-}
-
-.btn-primary:hover {
-  background-color: #1d4ed8;
-}
-
-.btn-primary:focus {
-  outline-color: #3b82f6;
-}
-
-.btn-accent {
-  background-color: #f97316;
-  color: white;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-}
-
-.btn-accent:hover {
-  background-color: #ea580c;
-}
-
-.btn-accent:focus {
-  outline-color: #f97316;
-}
-
-.btn-secondary {
-  background-color: #f1f5f9;
-  color: #0f172a;
-  border: 1px solid #cbd5e1;
-}
-
-.btn-secondary:hover {
-  background-color: #e2e8f0;
-}
-
-.btn-secondary:focus {
-  outline-color: #64748b;
-}
-
-.btn-ghost {
-  background-color: transparent;
-  color: #334155;
-}
-
-.btn-ghost:hover {
-  background-color: #f1f5f9;
-}
-
-.btn-ghost:focus {
-  outline-color: #64748b;
-}
-
-.btn-sm {
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-
-.btn-md {
-  padding: 0.625rem 1rem;
-  font-size: 1rem;
-  line-height: 1.5rem;
-}
-
-.btn-lg {
-  padding: 0.75rem 1.5rem;
-  font-size: 1.125rem;
-  line-height: 1.75rem;
-}
-
-.btn-xl {
-  padding: 1rem 2rem;
-  font-size: 1.25rem;
-  line-height: 1.75rem;
-}
-
-.card {
-  background-color: white;
-  border-radius: 0.75rem;
-  border: 1px solid #e2e8f0;
-  box-shadow: var(--shadow-soft);
-}
-
-.card-hover {
-  transition: all 0.3s;
-}
-
-.card-hover:hover {
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-  transform: translateY(-0.25rem);
-}
-
-.input-base {
-  width: 100%;
-  padding: 0.625rem 1rem;
-  font-size: 1rem;
-  line-height: 1.5rem;
-  background-color: white;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.5rem;
-  transition: all 0.2s;
-}
-
-.input-base::placeholder {
-  color: #94a3b8;
-}
-
-.input-base:focus {
-  outline: 2px solid #3b82f6;
-  outline-offset: 2px;
-  border-color: transparent;
-}
-
-.input-base:disabled {
-  background-color: #f8fafc;
-  color: #64748b;
-}
-
-.shadow-soft {
-  box-shadow: var(--shadow-soft);
-}
-
-.shadow-glass {
-  box-shadow: var(--shadow-glass);
+@media (prefers-reduced-motion: reduce) {
+  .blob-a, .blob-b, .blob-c, .card-rise { animation: none; }
+  .app-card, .card-hover, .card-arrow { transition: none; }
 }
 
 /* Animations */

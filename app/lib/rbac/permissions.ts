@@ -19,14 +19,14 @@ export function hasPermission(
   );
 }
 
-/** Role badge color mapping */
+/** Role badge color mapping (for the dark signed-in shell) */
 export const ROLE_COLORS: Record<string, string> = {
-  super_admin: 'bg-red-100 text-red-800',
-  admin: 'bg-purple-100 text-purple-800',
-  editor: 'bg-indigo-100 text-indigo-800',
-  quality_assurance: 'bg-blue-100 text-blue-800',
-  approver: 'bg-teal-100 text-teal-800',
-  viewer: 'bg-gray-100 text-gray-800',
+  super_admin: 'bg-red-500/15 text-red-300 ring-1 ring-inset ring-red-500/30',
+  admin: 'bg-purple-500/15 text-purple-300 ring-1 ring-inset ring-purple-500/30',
+  editor: 'bg-indigo-500/15 text-indigo-300 ring-1 ring-inset ring-indigo-500/30',
+  quality_assurance: 'bg-blue-500/15 text-blue-300 ring-1 ring-inset ring-blue-500/30',
+  approver: 'bg-teal-500/15 text-teal-300 ring-1 ring-inset ring-teal-500/30',
+  viewer: 'bg-slate-500/15 text-slate-300 ring-1 ring-inset ring-slate-500/30',
 };
 
 const FALLBACK_COLORS = [

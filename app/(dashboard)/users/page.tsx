@@ -144,12 +144,12 @@ export default function UsersPage() {
   if (authLoading || !hasPermission('access', 'manage_users')) return null;
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-slate-50">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main>
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-3xl font-bold text-slate-900">Users</h1>
-            <p className="text-slate-600 mt-1">
+            <h1 className="text-3xl font-bold text-white">Users</h1>
+            <p className="text-slate-300 mt-1">
               {userCount} {userCount === 1 ? 'user' : 'users'}
               {invitedCount > 0 && ` · ${invitedCount} invited`}
             </p>
@@ -175,41 +175,41 @@ export default function UsersPage() {
 
           {isLoading ? (
             <div className="flex justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
+              <div className="animate-spin rounded-full h-8 w-8 border-2 border-white/10 border-t-blue-500" />
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
+              <table className="min-w-full divide-y divide-white/5">
+                <thead className="bg-white/[0.03]">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
                       Email
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
                       Role
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
                       Status
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
                       Since
                     </th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
+                <tbody className="divide-y divide-white/5">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-8 text-center text-gray-500">
+                      <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
                         No users found
                       </td>
                     </tr>
                   ) : (
                     filtered.map((u) => (
-                      <tr key={u.id} className="hover:bg-gray-50 transition-colors">
-                        <td className="px-6 py-4 text-sm font-medium text-gray-900">
+                      <tr key={u.id} className="hover:bg-white/[0.03] transition-colors">
+                        <td className="px-6 py-4 text-sm font-medium text-white">
                           {u.email}
                         </td>
                         <td className="px-6 py-4">
@@ -218,20 +218,20 @@ export default function UsersPage() {
                         <td className="px-6 py-4">
                           <UserStatusBadge status={u.status} />
                         </td>
-                        <td className="px-6 py-4 text-sm text-gray-500">
+                        <td className="px-6 py-4 text-sm text-slate-400">
                           {new Date(u.assigned_at).toLocaleDateString()}
                         </td>
                         <td className="px-6 py-4 text-right space-x-2">
                           <button
                             onClick={() => router.push(`/users/${u.id}`)}
-                            className="btn btn-ghost btn-sm text-blue-600"
+                            className="btn btn-ghost btn-sm text-sky-400"
                           >
                             Edit
                           </button>
                           {u.hierarchy_level < (myRole?.hierarchy_level ?? 0) && (
                             <button
                               onClick={() => setDeleteTarget(u)}
-                              className="btn btn-ghost btn-sm text-red-600"
+                              className="btn btn-ghost btn-sm text-red-400"
                             >
                               Remove
                             </button>
@@ -251,7 +251,7 @@ export default function UsersPage() {
       <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite User">
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="block text-sm font-medium text-slate-200 mb-1">
               Email address
             </label>
             <input
@@ -263,7 +263,7 @@ export default function UsersPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="block text-sm font-medium text-slate-200 mb-1">
               Assign role
             </label>
             <select
@@ -300,9 +300,9 @@ export default function UsersPage() {
         title="Remove User"
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-300">
             Are you sure you want to remove{' '}
-            <span className="font-semibold text-slate-900">{deleteTarget?.email}</span>?
+            <span className="font-semibold text-white">{deleteTarget?.email}</span>?
             This will revoke their role and permission overrides, and deactivate their sign-in
             while preserving audit history. This action cannot be undone from the app.
           </p>

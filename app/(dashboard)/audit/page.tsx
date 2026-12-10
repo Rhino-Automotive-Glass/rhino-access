@@ -136,22 +136,22 @@ export default function AuditPage() {
   };
 
   const actionColors: Record<string, string> = {
-    create: 'bg-green-100 text-green-800',
-    update: 'bg-blue-100 text-blue-800',
-    delete: 'bg-red-100 text-red-800',
-    invite: 'bg-purple-100 text-purple-800',
-    password_set: 'bg-amber-100 text-amber-800',
+    create: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/30',
+    update: 'bg-blue-500/15 text-blue-300 ring-1 ring-inset ring-blue-500/30',
+    delete: 'bg-red-500/15 text-red-300 ring-1 ring-inset ring-red-500/30',
+    invite: 'bg-purple-500/15 text-purple-300 ring-1 ring-inset ring-purple-500/30',
+    password_set: 'bg-amber-500/15 text-amber-300 ring-1 ring-inset ring-amber-500/30',
   };
 
   if (authLoading || !hasPermission('access', 'view_audit_logs')) return null;
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-slate-50">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main>
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-3xl font-bold text-slate-900">Audit Log</h1>
-            <p className="text-slate-600 mt-1">Track changes across the system</p>
+            <h1 className="text-3xl font-bold text-white">Audit Log</h1>
+            <p className="text-slate-300 mt-1">Track changes across the system</p>
           </div>
           <button onClick={refresh} className="btn btn-secondary btn-sm">
             Refresh
@@ -168,7 +168,7 @@ export default function AuditPage() {
               className="input-base max-w-sm"
             />
             {!isLoading && (
-              <p className="text-xs text-slate-500 mt-2">
+              <p className="text-xs text-slate-400 mt-2">
                 {total === 0
                   ? 'No matching entries'
                   : `Showing ${logs.length} of ${total} ${
@@ -180,36 +180,36 @@ export default function AuditPage() {
 
           {isLoading ? (
             <div className="flex justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
+              <div className="animate-spin rounded-full h-8 w-8 border-2 border-white/10 border-t-blue-500" />
             </div>
           ) : logs.length === 0 ? (
-            <p className="text-center text-slate-500 py-12">No audit log entries found</p>
+            <p className="text-center text-slate-400 py-12">No audit log entries found</p>
           ) : (
             <div className="space-y-3">
               {logs.map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-start gap-4 p-4 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors"
+                  className="flex items-start gap-4 p-4 rounded-lg border border-white/10 hover:bg-white/[0.03] transition-colors"
                 >
                   <div className="flex-shrink-0 mt-0.5">
                     <span
                       className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-full ${
-                        actionColors[entry.action] ?? 'bg-gray-100 text-gray-800'
+                        actionColors[entry.action] ?? 'bg-slate-500/15 text-slate-300 ring-1 ring-inset ring-slate-500/30'
                       }`}
                     >
                       {entry.action}
                     </span>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-slate-900">
+                    <p className="text-sm font-medium text-white">
                       {entry.resource_type}
                       {entry.resource_id && (
-                        <span className="ml-2 text-slate-400 font-mono text-xs">
+                        <span className="ml-2 text-slate-500 font-mono text-xs">
                           {entry.resource_id.slice(0, 8)}...
                         </span>
                       )}
                     </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-400 mt-0.5">
                       by {entry.user_email ?? 'system'}
                     </p>
                     {/* A delete has no new_data, so showing only that would
@@ -219,14 +219,14 @@ export default function AuditPage() {
                       const payload = entry.new_data ?? entry.old_data;
                       if (!payload) return null;
                       return (
-                        <pre className="mt-1 text-xs text-slate-500 overflow-hidden text-ellipsis max-w-full">
+                        <pre className="mt-1 text-xs text-slate-400 overflow-hidden text-ellipsis max-w-full">
                           {!entry.new_data && entry.old_data ? 'removed: ' : ''}
                           {JSON.stringify(payload, null, 2).slice(0, 200)}
                         </pre>
                       );
                     })()}
                   </div>
-                  <div className="flex-shrink-0 text-xs text-slate-400 whitespace-nowrap">
+                  <div className="flex-shrink-0 text-xs text-slate-500 whitespace-nowrap">
                     {new Date(entry.created_at).toLocaleString()}
                   </div>
                 </div>

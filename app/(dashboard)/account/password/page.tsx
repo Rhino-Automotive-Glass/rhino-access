@@ -4,6 +4,7 @@
 // In the (dashboard) group, so the proxy and the dashboard layout require
 // sign-in. The form checks the current password with a sign-in before it
 // changes anything.
+import Link from 'next/link'
 import { ChangePasswordForm } from '@rhino-automotive-glass/auth-ui'
 import { createClient } from '@/app/lib/supabase/client'
 import { MIN_PASSWORD_LENGTH } from '@/app/lib/auth/constants'
@@ -12,14 +13,21 @@ export default function ChangePasswordPage() {
   const supabase = createClient()
 
   return (
-    <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <div className="mx-auto max-w-sm space-y-6 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-2xl font-bold text-slate-900">Change password</h1>
-        <ChangePasswordForm
-          supabase={supabase}
-          minLength={MIN_PASSWORD_LENGTH}
-          className="max-w-none"
-        />
+    <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+      <div className="mx-auto max-w-sm">
+        <Link href="/" className="btn btn-ghost btn-sm mb-4 -ml-3">
+          &larr; Back to my apps
+        </Link>
+        <h1 className="mb-6 text-2xl font-bold text-white">Change password</h1>
+        {/* auth-ui's forms are styled for a light surface (dark labels), so
+            they sit on a light card inside the dark shell. */}
+        <div className="rounded-2xl bg-white/95 p-6 shadow-2xl shadow-black/40 ring-1 ring-white/10">
+          <ChangePasswordForm
+            supabase={supabase}
+            minLength={MIN_PASSWORD_LENGTH}
+            className="max-w-none"
+          />
+        </div>
       </div>
     </main>
   )
