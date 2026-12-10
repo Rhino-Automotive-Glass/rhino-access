@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MIN_PASSWORD_LENGTH } from '@rhino-automotive-glass/auth-ui/server';
+import { MAX_PASSWORD_LENGTH } from '@/app/lib/auth/passwordLimits';
 
 export const roleNameSchema = z.enum([
   'super_admin', 'admin', 'editor', 'quality_assurance', 'approver', 'viewer',
@@ -55,4 +57,17 @@ export const updateUserPermissionsSchema = z
 export const inviteUserSchema = z.object({
   email: z.string().email('Invalid email address'),
   role_id: z.string().uuid('Invalid role ID'),
+});
+
+export const setUserPasswordSchema = z.object({
+  password: z
+    .string()
+    .min(
+      MIN_PASSWORD_LENGTH,
+      `Password must be at least ${MIN_PASSWORD_LENGTH} characters`
+    )
+    .max(
+      MAX_PASSWORD_LENGTH,
+      `Password must be at most ${MAX_PASSWORD_LENGTH} characters`
+    ),
 });

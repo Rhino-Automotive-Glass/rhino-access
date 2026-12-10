@@ -140,6 +140,7 @@ export default function AuditPage() {
     update: 'bg-blue-100 text-blue-800',
     delete: 'bg-red-100 text-red-800',
     invite: 'bg-purple-100 text-purple-800',
+    password_set: 'bg-amber-100 text-amber-800',
   };
 
   if (authLoading || !hasPermission('access', 'view_audit_logs')) return null;
