@@ -108,15 +108,15 @@ export default function SetPasswordModal({
   return (
     <Modal open={open} onClose={close} title="Set Password">
       <div className="space-y-4">
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-300">
           Set a new password for{' '}
-          <span className="font-semibold text-slate-900">{email}</span>. It works in
+          <span className="font-semibold text-white">{email}</span>. It works in
           every Rhino app. Tell them directly; they can change it later under
           Account&nbsp;→&nbsp;Password.
         </p>
 
         {isBanned && (
-          <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          <p className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
             This user is deactivated. Setting a password does not reactivate them.
           </p>
         )}
@@ -124,7 +124,7 @@ export default function SetPasswordModal({
         <div>
           <label
             htmlFor="admin-set-password"
-            className="block text-sm font-medium text-slate-700 mb-1"
+            className="block text-sm font-medium text-slate-200 mb-1"
           >
             New password
           </label>
@@ -157,7 +157,7 @@ export default function SetPasswordModal({
             </button>
           </div>
           <div className="flex items-center justify-between mt-2">
-            <p className={`text-xs ${tooShort && password ? 'text-red-600' : 'text-slate-500'}`}>
+            <p className={`text-xs ${tooShort && password ? 'text-red-400' : 'text-slate-400'}`}>
               At least {MIN_PASSWORD_LENGTH} characters.
             </p>
             <div className="flex gap-2">

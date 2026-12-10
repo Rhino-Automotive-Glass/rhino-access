@@ -279,10 +279,10 @@ export default function UserDetailPage({
 
   if (authLoading || isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-slate-50">
-        <div className="bg-white rounded-lg shadow-lg p-8 flex flex-col items-center gap-4">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
-          <p className="text-slate-700 font-medium">Loading user...</p>
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <div className="animate-spin rounded-full h-12 w-12 border-2 border-white/10 border-t-blue-500" />
+          <p className="text-slate-200 font-medium">Loading user...</p>
         </div>
       </div>
     );
@@ -290,17 +290,17 @@ export default function UserDetailPage({
 
   if (!userDetail) {
     return (
-      <main className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-slate-50">
+      <main>
         <div className="container mx-auto px-4 py-8">
-          <p className="text-slate-600">User not found.</p>
+          <p className="text-slate-300">User not found.</p>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-slate-50">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 max-w-4xl">
+    <main>
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10">
         <button onClick={() => router.push('/users')} className="btn btn-ghost btn-sm mb-4">
           &larr; Back to Users
         </button>
@@ -308,8 +308,8 @@ export default function UserDetailPage({
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-4">
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">{userDetail.email}</h1>
-              <p className="text-sm text-slate-500">
+              <h1 className="text-2xl font-bold text-white">{userDetail.email}</h1>
+              <p className="text-sm text-slate-400">
                 {/* For an invitee, created_at is when the invite was sent. */}
                 {userDetail.status === 'invited' && userDetail.invited_at
                   ? `Invited ${new Date(userDetail.invited_at).toLocaleDateString()}`
@@ -340,7 +340,7 @@ export default function UserDetailPage({
 
         {/* Role Selector */}
         <div className="card p-6 mb-6">
-          <h2 className="text-lg font-semibold text-slate-800 mb-3">Role</h2>
+          <h2 className="text-lg font-semibold text-slate-100 mb-3">Role</h2>
           <div className="flex items-center gap-4">
             {currentRoleIsAboveMe ? (
               <div className="flex items-center gap-3">
@@ -348,7 +348,7 @@ export default function UserDetailPage({
                   roleName={userDetail.role?.name ?? null}
                   displayName={userDetail.role?.display_name ?? null}
                 />
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-slate-400">
                   You cannot change a role at or above your level
                 </span>
               </div>
@@ -388,8 +388,8 @@ export default function UserDetailPage({
           <div className="card p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-lg font-semibold text-slate-800">Permissions</h2>
-                <p className="text-sm text-slate-500 mt-1">
+                <h2 className="text-lg font-semibold text-slate-100">Permissions</h2>
+                <p className="text-sm text-slate-400 mt-1">
                   Blue = from role. Green/Red = user-specific override.
                 </p>
               </div>
@@ -404,7 +404,7 @@ export default function UserDetailPage({
                 <div key={app} className="mb-6">
                   <div className="flex items-center gap-2 mb-2">
                     <div className={`w-3 h-3 rounded-full ${appInfo.color}`} />
-                    <h3 className="text-sm font-semibold text-slate-600 uppercase tracking-wide">
+                    <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wide">
                       {appInfo.display_name}
                     </h3>
                   </div>
@@ -414,14 +414,14 @@ export default function UserDetailPage({
                       const override = userOverrides.get(p.id);
                       const effective = override !== undefined ? override : fromRole;
 
-                      let borderClass = 'border-slate-200';
+                      let borderClass = 'border-white/10';
                       let bgClass = '';
                       if (override !== undefined) {
-                        borderClass = override ? 'border-green-300' : 'border-red-300';
-                        bgClass = override ? 'bg-green-50' : 'bg-red-50';
+                        borderClass = override ? 'border-emerald-500/40' : 'border-red-500/40';
+                        bgClass = override ? 'bg-emerald-500/10' : 'bg-red-500/10';
                       } else if (fromRole) {
-                        borderClass = 'border-blue-200';
-                        bgClass = 'bg-blue-50';
+                        borderClass = 'border-blue-500/30';
+                        bgClass = 'bg-blue-500/10';
                       }
 
                       return (
@@ -436,18 +436,18 @@ export default function UserDetailPage({
                             className="h-4 w-4 rounded"
                           />
                           <div className="min-w-0">
-                            <span className="text-sm font-medium text-slate-700">
+                            <span className="text-sm font-medium text-slate-200">
                               {p.display_name}
                             </span>
                             {override !== undefined && (
                               <span
-                                className={`ml-2 text-xs ${override ? 'text-green-600' : 'text-red-600'}`}
+                                className={`ml-2 text-xs ${override ? 'text-emerald-400' : 'text-red-400'}`}
                               >
                                 (override)
                               </span>
                             )}
                             {p.description && (
-                              <p className="text-xs text-slate-400 truncate">{p.description}</p>
+                              <p className="text-xs text-slate-500 truncate">{p.description}</p>
                             )}
                           </div>
                         </label>
@@ -460,10 +460,10 @@ export default function UserDetailPage({
           </div>
         ) : (
           <div className="card p-6">
-            <h2 className="text-lg font-semibold text-slate-800">
+            <h2 className="text-lg font-semibold text-slate-100">
               Permission Overrides
             </h2>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-sm text-slate-400 mt-1">
               You can manage this user&apos;s role, but viewing or editing user-specific
               permission overrides requires Manage Permissions access.
             </p>
@@ -488,9 +488,9 @@ export default function UserDetailPage({
         title="Remove User"
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-300">
             Are you sure you want to remove{' '}
-            <span className="font-semibold text-slate-900">{userDetail.email}</span>?
+            <span className="font-semibold text-white">{userDetail.email}</span>?
             This will revoke their role and permission overrides, and deactivate their sign-in
             while preserving audit history. This action cannot be undone from the app.
           </p>

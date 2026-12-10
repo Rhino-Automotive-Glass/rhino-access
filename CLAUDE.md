@@ -270,7 +270,7 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 | `/signup` | Public while `SIGNUP_ENABLED` | Self-signup; account has no role until an admin assigns one |
 | `/forgot-password`, `/reset-password` | Public | Password reset request and new password (from the email link) |
 | `/auth/callback` | Public | Email-link callback (`@rhino-automotive-glass/auth-ui/server`) |
-| `/` | Authenticated | Dashboard — user info, permission summary, quick actions |
+| `/` | Authenticated | Home / app launcher: the apps the user holds a permission in (cards open them in a new tab), then Administration tiles (admins only), then their account and permissions. Everyone lands here after sign-in, invitees included |
 | `/account/password` | Authenticated | Change password (current password required) |
 | `/users` | `manage_users` | User list with search, invite modal, remove button |
 | `/users/[id]` | `manage_users` | User detail: role selector, permission matrix, set password (level 80+), remove |
@@ -300,11 +300,16 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 
 ## UI Components
 
-- `components/Header.tsx` — Top nav with permission-gated links (Dashboard, Users, Apps, Audit), active state, user menu with RoleBadge
+- `components/Header.tsx` — Sticky dark header: "My Apps", an **Admin** menu (Users, Connected Apps, Audit Log — each shown only with its permission, so regular users never see it), account menu (Change Password, Sign Out), mobile menu
+- `components/launcher/` — `ShellBackground` (grid, rhino watermark, drifting blobs), `AppCard` (glass card with per-app accent), `AppIcon`. `lib/launcher/apps.ts`: `getLauncherApps()` picks the apps a user holds at least one permission in, excluding `access` itself, in `connected_apps.sort_order`; `accentFromColorClass()` turns `connected_apps.color` (`bg-emerald-500`) into the card's accent colour
 - `components/ui/Toast.tsx` — Global toast system. Import `toast('success' | 'error' | 'info', message)` from anywhere.
 - `components/ui/Modal.tsx` — Reusable modal with escape key + overlay click to close
 - `components/SetPasswordModal.tsx` — Admin "Set Password" dialog on `/users/[id]` (type or generate, show, copy); see Admin Password Reset
 - `components/ui/RoleBadge.tsx` — Color-coded badge using `ROLE_COLORS` from permissions.ts
+
+### Look
+
+The signed-in shell (`app/(dashboard)/layout.tsx`) uses the dark glass look copied from `../rhino-launcher`: `bg-slate-950`, `ShellBackground`, and the `.app-card` / `.card` / `.btn-*` / `.input-base` classes in `globals.css` (in `@layer components`, so utilities override them). Pages inside it use light text (`text-white`, `text-slate-300/400`) and translucent fills (`bg-white/5`, `border-white/10`). The auth pages keep auth-ui's own light styling, and so does `ChangePasswordForm` on `/account/password`, which sits on a light card. Every border names its colour: there is no global `* { border-color }`, because Next's dev server emits `@layer base` unlayered and a catch-all would beat utilities in dev only.
 
 ### Path Alias
 `@/*` maps to the project root (configured in `tsconfig.json`).
