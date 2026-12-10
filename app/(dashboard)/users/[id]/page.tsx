@@ -7,6 +7,8 @@ import RoleBadge from '@/app/components/ui/RoleBadge';
 import Modal from '@/app/components/ui/Modal';
 import SetPasswordModal from '@/app/components/SetPasswordModal';
 import { toast } from '@/app/components/ui/Toast';
+import UserStatusBadge from '@/app/components/ui/UserStatusBadge';
+import type { UserStatus } from '@/app/lib/users/status';
 import { getAppMetadata } from '@/app/lib/rbac/permissions';
 
 interface PermissionDef {
@@ -34,6 +36,9 @@ interface UserDetail {
   role_permission_ids: string[];
   assigned_at: string;
   created_at: string;
+  status: UserStatus;
+  invited_at: string | null;
+  last_sign_in_at: string | null;
   is_banned: boolean;
 }
 
@@ -305,14 +310,13 @@ export default function UserDetailPage({
             <div>
               <h1 className="text-2xl font-bold text-slate-900">{userDetail.email}</h1>
               <p className="text-sm text-slate-500">
-                Joined {new Date(userDetail.created_at).toLocaleDateString()}
+                {/* For an invitee, created_at is when the invite was sent. */}
+                {userDetail.status === 'invited' && userDetail.invited_at
+                  ? `Invited ${new Date(userDetail.invited_at).toLocaleDateString()}`
+                  : `Joined ${new Date(userDetail.created_at).toLocaleDateString()}`}
               </p>
             </div>
-            {userDetail.is_banned && (
-              <span className="px-3 py-1 text-xs font-medium rounded-full bg-red-100 text-red-700">
-                Deactivated
-              </span>
-            )}
+            <UserStatusBadge status={userDetail.status} />
           </div>
           <div className="flex items-center gap-2">
             {canSetPassword && (
