@@ -6,6 +6,8 @@ import { useRole } from '@/app/contexts/RoleContext';
 import RoleBadge from '@/app/components/ui/RoleBadge';
 import Modal from '@/app/components/ui/Modal';
 import { toast } from '@/app/components/ui/Toast';
+import UserStatusBadge from '@/app/components/ui/UserStatusBadge';
+import type { UserStatus } from '@/app/lib/users/status';
 
 interface UserRow {
   id: string;
@@ -17,6 +19,9 @@ interface UserRow {
   hierarchy_level: number;
   assigned_at: string;
   created_at: string;
+  status: UserStatus;
+  invited_at: string | null;
+  last_sign_in_at: string | null;
   is_banned: boolean;
 }
 
@@ -132,6 +137,10 @@ export default function UsersPage() {
     (r) => r.hierarchy_level < (myRole?.hierarchy_level ?? 0)
   );
 
+  // Pending invites aren't registered users yet: count them separately.
+  const invitedCount = users.filter((u) => u.status === 'invited').length;
+  const userCount = users.length - invitedCount;
+
   if (authLoading || !hasPermission('access', 'manage_users')) return null;
 
   return (
@@ -140,7 +149,10 @@ export default function UsersPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-3xl font-bold text-slate-900">Users</h1>
-            <p className="text-slate-600 mt-1">{users.length} users registered</p>
+            <p className="text-slate-600 mt-1">
+              {userCount} {userCount === 1 ? 'user' : 'users'}
+              {invitedCount > 0 && ` · ${invitedCount} invited`}
+            </p>
           </div>
           <button
             onClick={() => setInviteOpen(true)}
@@ -204,15 +216,7 @@ export default function UsersPage() {
                           <RoleBadge roleName={u.role_name} displayName={u.role_display_name} />
                         </td>
                         <td className="px-6 py-4">
-                          {u.is_banned ? (
-                            <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full bg-red-100 text-red-700">
-                              Deactivated
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-700">
-                              Active
-                            </span>
-                          )}
+                          <UserStatusBadge status={u.status} />
                         </td>
                         <td className="px-6 py-4 text-sm text-gray-500">
                           {new Date(u.assigned_at).toLocaleDateString()}

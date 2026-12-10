@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requirePermission } from '@/app/lib/rbac/apiMiddleware';
 import { createAdminClient } from '@/app/lib/supabase/admin';
+import { getUserStatus } from '@/app/lib/users/status';
 
 export async function GET(request: NextRequest) {
   const authResult = await requirePermission(request, 'access', 'manage_users');
@@ -53,6 +54,11 @@ export async function GET(request: NextRequest) {
         hierarchy_level: role?.hierarchy_level ?? 0,
         assigned_at: userRoleRow?.assigned_at || user.created_at,
         created_at: user.created_at,
+        // An invitee has a role from invite time, so is_banned alone made
+        // them look Active before they ever opened the invite link.
+        status: getUserStatus(user),
+        invited_at: user.invited_at ?? null,
+        last_sign_in_at: user.last_sign_in_at ?? null,
         is_banned: !!user.banned_until,
       };
     });

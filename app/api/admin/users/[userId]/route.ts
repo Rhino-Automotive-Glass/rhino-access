@@ -5,6 +5,7 @@ import {
   requireTargetUserBelowRequester,
 } from '@/app/lib/rbac/apiMiddleware';
 import { createAdminClient } from '@/app/lib/supabase/admin';
+import { getUserStatus } from '@/app/lib/users/status';
 
 function logDeleteStepError(
   step: string,
@@ -76,6 +77,9 @@ export async function GET(
       role_permission_ids: rolePermissionIds,
       assigned_at: roleData?.assigned_at ?? authUser.user.created_at,
       created_at: authUser.user.created_at,
+      status: getUserStatus(authUser.user),
+      invited_at: authUser.user.invited_at ?? null,
+      last_sign_in_at: authUser.user.last_sign_in_at ?? null,
       is_banned: !!authUser.user.banned_until,
     });
   } catch (error) {
