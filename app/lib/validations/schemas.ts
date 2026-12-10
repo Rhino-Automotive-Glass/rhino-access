@@ -1,6 +1,8 @@
 import { z } from 'zod';
-import { MIN_PASSWORD_LENGTH } from '@rhino-automotive-glass/auth-ui/server';
-import { MAX_PASSWORD_LENGTH } from '@/app/lib/auth/passwordLimits';
+import {
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+} from '@/app/lib/auth/passwordLimits';
 
 export const roleNameSchema = z.enum([
   'super_admin', 'admin', 'editor', 'quality_assurance', 'approver', 'viewer',

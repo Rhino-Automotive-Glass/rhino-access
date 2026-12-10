@@ -6,9 +6,9 @@
 export const SIGNUP_ENABLED = true
 
 /**
- * Passed to SignupForm, UpdatePasswordForm and ChangePasswordForm (8, their
- * default). Imported by client pages; server code imports it from
- * '@rhino-automotive-glass/auth-ui/server' instead. Route classes, callback
- * error messages and safe redirects live in the package, not here.
+ * Passed to SignupForm, UpdatePasswordForm and ChangePasswordForm. Defined in
+ * ./passwordLimits (6; the package default is 8), which server code imports
+ * directly. Route classes, callback error messages and safe redirects live in
+ * the package, not here.
  */
-export { MIN_PASSWORD_LENGTH } from '@rhino-automotive-glass/auth-ui'
+export { MIN_PASSWORD_LENGTH } from './passwordLimits'
