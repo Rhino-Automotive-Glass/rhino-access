@@ -3,10 +3,10 @@
 // imports so both client pages and server routes can use it (the auth-ui
 // client and server entries must not cross).
 
-// The app's own minimum, passed to the auth-ui forms as minLength. auth-ui
-// defaults to 8; this app uses 6. Supabase also enforces the project's
-// "Minimum password length" (Auth settings, shared by every Rhino app), so a
-// project minimum above this one still refuses shorter passwords.
+// Passed to the auth-ui forms as minLength. 6 is the minimum in every Rhino
+// app and auth-ui's own default (MIN_PASSWORD_LENGTH, 0.7.4+); keep the two
+// equal, and change the package first. Supabase also enforces the project's
+// "Minimum password length" (Auth settings, shared by every Rhino app, 6).
 export const MIN_PASSWORD_LENGTH = 6;
 
 // Supabase hashes passwords with bcrypt, which accepts at most 72 bytes. This
