@@ -1,5 +1,6 @@
 /**
- * Absolute base URL for links sent in emails (admin invites).
+ * Absolute base URL of this app (Rhino Access). Admin invites used it until
+ * they moved to Rhino Code (see INVITE_APP_URL below).
  *
  * Order:
  * 1. NEXT_PUBLIC_SITE_URL, when set.
@@ -22,4 +23,23 @@ export function getSiteUrl(): string {
   if (vercelUrl) return `https://${vercelUrl.replace(/\/+$/, '')}`;
 
   return 'http://localhost:3000';
+}
+
+/**
+ * Where admin invites land: for now, Rhino Code. Invitees accept the invite,
+ * choose their password and start in Rhino Code, signed in there. Only the
+ * invite uses this; signup and forgot-password still return to this app.
+ *
+ * It must be an app whose /auth/callback is auth-ui's handler (Rhino Code is,
+ * on 0.7.3: it sends type=invite to its /reset-password, then to its home),
+ * and that callback must be in the Auth "Redirect URLs" allowlist (it is). An
+ * unlisted URL is silently replaced by the shared Site URL, which breaks the
+ * invite link.
+ *
+ * To land invitees in Rhino Access again, return `${getSiteUrl()}/auth/callback`.
+ */
+export const INVITE_APP_URL = 'https://rhino-product-code-description.vercel.app';
+
+export function getInviteRedirectUrl(): string {
+  return `${INVITE_APP_URL}/auth/callback`;
 }

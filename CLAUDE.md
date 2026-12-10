@@ -28,7 +28,7 @@ Copy `.env.local.example` to `.env.local`. Required values from Supabase dashboa
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable anon key
 - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-only, bypasses RLS)
-- `NEXT_PUBLIC_SITE_URL` — Optional base URL for the admin invite link. Unset on Vercel: `app/lib/auth/siteUrl.ts` then uses `VERCEL_PROJECT_PRODUCTION_URL` (the production domain, set on every deployment), so invites from previews also link to production, whose `/auth/callback` is the allowlisted one. Without either it falls back to `VERCEL_URL` and then `http://localhost:3000`. When invites were built from `localhost` in production they were unusable for the recipient.
+- `NEXT_PUBLIC_SITE_URL` — Optional base URL of this app, read by `getSiteUrl()`. Admin invites no longer use it (they land in Rhino Code, see `INVITE_APP_URL`). Unset on Vercel: `app/lib/auth/siteUrl.ts` then uses `VERCEL_PROJECT_PRODUCTION_URL` (the production domain, set on every deployment), so invites from previews also link to production, whose `/auth/callback` is the allowlisted one. Without either it falls back to `VERCEL_URL` and then `http://localhost:3000`. When invites were built from `localhost` in production they were unusable for the recipient.
 
 ## Architecture
 
@@ -52,11 +52,11 @@ Three Supabase client variants used depending on context:
 - `actions.ts` — Server action (`'use server'`) for `signOut`
 - `constants.ts` — `SIGNUP_ENABLED` and the `MIN_PASSWORD_LENGTH` re-export for client pages.
 - `passwordLimits.ts` — `MIN_PASSWORD_LENGTH` (**6**, below auth-ui's default of 8) and `MAX_PASSWORD_LENGTH` (72). Import-free, so server code (e.g. `schemas.ts`) imports it directly. It is passed as `minLength` to every auth-ui password form. Supabase separately enforces the project's **Minimum password length** (Auth settings, shared by every Rhino app): if that is above 6, Supabase refuses shorter passwords whatever this app allows. The other Rhino apps keep their own minimums.
-- `siteUrl.ts` — `getSiteUrl()`, the base URL for the admin invite link
+- `siteUrl.ts` — `getSiteUrl()`, this app's base URL; `INVITE_APP_URL` / `getInviteRedirectUrl()`, where admin invites land (**Rhino Code for now**)
 - **Public signup is temporarily open**, controlled by `SIGNUP_ENABLED` in `app/lib/auth/constants.ts`. Set it to `false` to return to invite-only: `/signup` then 404s and the login page shows the invitation notice instead of the signup link. Admin invites via `POST /api/admin/users/invite` work either way. Production removed `on_auth_user_created` in migration 018, so self-signed-up accounts have **no role and no permissions** until an admin assigns one on `/users/[id]`.
 - **Email links all land on `/auth/callback`.** It verifies `token_hash` links and PKCE `code` links, sends `type=recovery` and `type=invite` to `/reset-password` and everything else to `/`, and sends failures to `/login?error=<code>`. The login page renders `<AuthCallbackError />`, which shows a fixed message per code, never the raw query value.
   - `SignupForm` and `ForgotPasswordForm` get no `redirectTo`: the package default `${origin}/auth/callback` is the callback. Never pass `resetPath`.
-  - The admin invite passes `redirectTo: ${getSiteUrl()}/auth/callback`.
+  - The admin invite passes `redirectTo: getInviteRedirectUrl()`, which is **Rhino Code's** callback (`https://rhino-product-code-description.vercel.app/auth/callback`, on the allowlist). Rhino Code runs the same auth-ui 0.7.3 handler, so the invitee chooses a password on Rhino Code's `/reset-password` and starts in Rhino Code, signed in there (a Rhino Access session would not carry over: separate `*.vercel.app` cookies). Only invites do this; signup and forgot-password still return here. To switch back, make `getInviteRedirectUrl()` return `${getSiteUrl()}/auth/callback`.
 - **Proxy (`proxy.ts`):** guest-only pages send signed-in users to `/`; `/auth/*` and `/reset-password` are open; every other page sends signed-out users to `/login`. `/api/*` is not redirected: API routes check the session themselves and answer 401/403 JSON.
 - **The shared Supabase email templates build links from `{{ .RedirectTo }}`:**
   ```html
@@ -177,7 +177,7 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 ### New User Flow
 
 1. Admin invites user via `/users` page → calls `POST /api/admin/users/invite`
-2. Supabase sends invite email via `adminClient.auth.admin.inviteUserByEmail()`
+2. Supabase sends invite email via `adminClient.auth.admin.inviteUserByEmail()`, linking to **Rhino Code's** `/auth/callback` (for now). The invitee chooses a password there and starts in Rhino Code
 3. User's role is assigned immediately in `user_roles`
 4. Accounts created directly in the shared project remain without a role until an admin assigns one; production removed `on_auth_user_created` in migration 018
 5. While `SIGNUP_ENABLED` is on, users can also self-register at `/signup`. They confirm via the email link (→ `/auth/callback`), land on the dashboard with no permissions, and wait for an admin to assign a role
@@ -270,7 +270,7 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 | `/signup` | Public while `SIGNUP_ENABLED` | Self-signup; account has no role until an admin assigns one |
 | `/forgot-password`, `/reset-password` | Public | Password reset request and new password (from the email link) |
 | `/auth/callback` | Public | Email-link callback (`@rhino-automotive-glass/auth-ui/server`) |
-| `/` | Authenticated | Home / app launcher: the apps the user holds a permission in (cards open them in a new tab), then Administration tiles (admins only), then their account and permissions. Everyone lands here after sign-in, invitees included |
+| `/` | Authenticated | Home / app launcher: the apps the user holds a permission in (cards open them in a new tab), then Administration tiles (admins only), then their account and permissions. Everyone lands here after signing in here; admin invites currently land in Rhino Code instead |
 | `/account/password` | Authenticated | Change password (current password required) |
 | `/users` | `manage_users` | User list with search, invite modal, remove button |
 | `/users/[id]` | `manage_users` | User detail: role selector, permission matrix, set password (level 80+), remove |

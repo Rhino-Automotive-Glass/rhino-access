@@ -41,10 +41,10 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Home: the launcher. Everyone lands here after sign-in, including invitees
- * right after they choose their password. First the apps the user can open,
- * then the admin tools (only with their permissions), then their own account
- * and permissions.
+ * Home: the launcher. Everyone lands here after signing in to Rhino Access
+ * (admin invites currently land in Rhino Code instead: see INVITE_APP_URL).
+ * First the apps the user can open, then the admin tools (only with their
+ * permissions), then their own account and permissions.
  */
 export default function HomePage() {
   const {

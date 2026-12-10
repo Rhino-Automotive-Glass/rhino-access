@@ -4,7 +4,7 @@ import {
   requireTargetUserBelowRequester,
 } from '@/app/lib/rbac/apiMiddleware';
 import { createAdminClient } from '@/app/lib/supabase/admin';
-import { getSiteUrl } from '@/app/lib/auth/siteUrl';
+import { getInviteRedirectUrl } from '@/app/lib/auth/siteUrl';
 import { inviteUserSchema } from '@/app/lib/validations/schemas';
 
 export async function POST(request: NextRequest) {
@@ -57,15 +57,15 @@ export async function POST(request: NextRequest) {
     }
 
     // The shared Invite template builds its link as
-    // {{ .RedirectTo }}?token_hash=...&type=invite, so this must be the app's
-    // callback with no query string of its own. /auth/callback sends invited
-    // users to /reset-password to choose their first password. The URL must be
+    // {{ .RedirectTo }}?token_hash=...&type=invite, so this must be an app's
+    // callback with no query string of its own. For now invites land in Rhino
+    // Code: its /auth/callback sends invitees to its /reset-password to choose
+    // their first password, then to its home, signed in there. The URL must be
     // in the project's Auth "Redirect URLs" allowlist; an unlisted one is
-    // replaced by the Site URL, which belongs to another Rhino app.
-    const siteUrl = getSiteUrl();
+    // replaced by the Site URL. See getInviteRedirectUrl().
     const { data, error } = await adminClient.auth.admin.inviteUserByEmail(
       email,
-      { redirectTo: `${siteUrl}/auth/callback` }
+      { redirectTo: getInviteRedirectUrl() }
     );
 
     if (error) {
