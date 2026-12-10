@@ -189,6 +189,14 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 - Protected by hierarchy check — cannot delete users at or above your own level
 - Cannot delete yourself
 
+### Admin Password Reset
+
+- For users who forgot their password and can't (or won't) use `/forgot-password`. On `/users/[id]`, "Set Password" opens `components/SetPasswordModal.tsx`: the admin types a password or generates one (16 chars, no look-alikes so it can be read aloud), then tells the user directly. Nothing is emailed. The user can change it later at `/account/password`; a change is **not** forced at next sign-in (that would need the shared `auth-ui` package and all four apps).
+- `PUT /api/admin/users/[userId]/password` calls `updateUserById(id, { password, email_confirm: true })`. The password works in every Rhino app, since they share the Supabase project. `email_confirm` lets an invited user who never accepted the invite sign in; without it Supabase refuses with "Email not confirmed".
+- **Guarded by `requireMinLevel(80)`, not `manage_users`.** Setting a password lets the admin sign in as that user. `manage_users` can be granted to a sub-80 user through an override, and RLS hides other users' roles from them, so `requireTargetUserBelowRequester` would read every target as level 0 and pass — account takeover of anyone, admins included. Plus the hierarchy check (target strictly below you) and no self-reset.
+- Length: `MIN_PASSWORD_LENGTH` (8) to `MAX_PASSWORD_LENGTH` (72, bcrypt's limit, in `app/lib/auth/passwordLimits.ts`, import-free so client and server share it). Supabase's own policy errors are passed through.
+- Audited best-effort via `log_audit_event('password_set', 'user', <target>, { set_by, email_was_confirmed })`. The password is never logged or returned. Existing sessions of the user are not revoked; setting a password does not lift a deactivation.
+
 ---
 
 ## Database
@@ -264,7 +272,7 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 | `/` | Authenticated | Dashboard — user info, permission summary, quick actions |
 | `/account/password` | Authenticated | Change password (current password required) |
 | `/users` | `manage_users` | User list with search, invite modal, remove button |
-| `/users/[id]` | `manage_users` | User detail: role selector, permission matrix, remove |
+| `/users/[id]` | `manage_users` | User detail: role selector, permission matrix, set password (level 80+), remove |
 | `/apps` | `manage_users` | Per-app overview (permission and user counts) |
 | `/audit` | `view_audit_logs` | Audit log viewer with filtering |
 | `/admin` | Any | Legacy redirect to `/users` |
@@ -278,6 +286,7 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 | GET | `/api/admin/users/[userId]` | `manage_users` | User detail with role permission IDs |
 | DELETE | `/api/admin/users/[userId]` | `requireMinLevel(80)` + hierarchy check | Soft-delete user (revoke sign-in, keep audit history) |
 | PUT | `/api/admin/users/[userId]/role` | `manage_users` + hierarchy check | Update user's role |
+| PUT | `/api/admin/users/[userId]/password` | `requireMinLevel(80)` + hierarchy check | Set a user's password (admin reset; not forced to change) |
 | GET/PUT | `/api/admin/users/[userId]/permissions` | `manage_permissions` | User-specific permission overrides |
 | POST | `/api/admin/users/invite` | `manage_users` + hierarchy check | Invite user by email with role |
 | GET | `/api/admin/roles` | `requireAuth` | List all roles |
@@ -293,6 +302,7 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 - `components/Header.tsx` — Top nav with permission-gated links (Dashboard, Users, Apps, Audit), active state, user menu with RoleBadge
 - `components/ui/Toast.tsx` — Global toast system. Import `toast('success' | 'error' | 'info', message)` from anywhere.
 - `components/ui/Modal.tsx` — Reusable modal with escape key + overlay click to close
+- `components/SetPasswordModal.tsx` — Admin "Set Password" dialog on `/users/[id]` (type or generate, show, copy); see Admin Password Reset
 - `components/ui/RoleBadge.tsx` — Color-coded badge using `ROLE_COLORS` from permissions.ts
 
 ### Path Alias

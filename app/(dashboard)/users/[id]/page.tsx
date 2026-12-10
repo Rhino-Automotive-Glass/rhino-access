@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useRole } from '@/app/contexts/RoleContext';
 import RoleBadge from '@/app/components/ui/RoleBadge';
 import Modal from '@/app/components/ui/Modal';
+import SetPasswordModal from '@/app/components/SetPasswordModal';
 import { toast } from '@/app/components/ui/Toast';
 import { getAppMetadata } from '@/app/lib/rbac/permissions';
 
@@ -55,6 +56,7 @@ export default function UserDetailPage({
   const [isLoading, setIsLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [setPasswordOpen, setSetPasswordOpen] = useState(false);
 
   const canManageUsers = hasPermission('access', 'manage_users');
   const canManagePermissions = hasPermission('access', 'manage_permissions');
@@ -253,6 +255,10 @@ export default function UserDetailPage({
     userDetail &&
     (userDetail.role?.hierarchy_level ?? 0) < (myRole?.hierarchy_level ?? 0);
 
+  // The API also requires level 80: a sub-80 user with a manage_users override
+  // must not be able to set (and so sign in with) someone else's password.
+  const canSetPassword = !!canDelete && (myRole?.hierarchy_level ?? 0) >= 80;
+
   const permsByApp = allPermissions.reduce(
     (acc, p) => {
       (acc[p.app] ??= []).push(p);
@@ -308,14 +314,24 @@ export default function UserDetailPage({
               </span>
             )}
           </div>
-          {canDelete && (
-            <button
-              onClick={() => setConfirmDelete(true)}
-              className="btn btn-sm bg-red-600 text-white hover:bg-red-700"
-            >
-              Remove User
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {canSetPassword && (
+              <button
+                onClick={() => setSetPasswordOpen(true)}
+                className="btn btn-secondary btn-sm"
+              >
+                Set Password
+              </button>
+            )}
+            {canDelete && (
+              <button
+                onClick={() => setConfirmDelete(true)}
+                className="btn btn-sm bg-red-600 text-white hover:bg-red-700"
+              >
+                Remove User
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Role Selector */}
@@ -450,6 +466,16 @@ export default function UserDetailPage({
           </div>
         )}
       </div>
+
+      {canSetPassword && (
+        <SetPasswordModal
+          open={setPasswordOpen}
+          onClose={() => setSetPasswordOpen(false)}
+          userId={userDetail.id}
+          email={userDetail.email}
+          isBanned={userDetail.is_banned}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       <Modal
