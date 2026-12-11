@@ -55,7 +55,7 @@ Three Supabase client variants used depending on context:
 - `constants.ts` — `SIGNUP_ENABLED` and the `MIN_PASSWORD_LENGTH` re-export for client pages.
 - `passwordLimits.ts` — `MIN_PASSWORD_LENGTH` (**6**, the same as auth-ui's default since 0.7.4) and `MAX_PASSWORD_LENGTH` (72). Import-free, so server code (e.g. `schemas.ts`) imports it directly. It is passed as `minLength` to every auth-ui password form. Supabase separately enforces the project's **Minimum password length** (Auth settings, shared by every Rhino app, currently 6). Every Rhino app uses 6; a change goes into auth-ui's `MIN_PASSWORD_LENGTH` first, then here.
 - `siteUrl.ts` — `getSiteUrl()`, this app's base URL; `INVITE_APP_URL` / `getInviteRedirectUrl()`, where admin invites land (**Rhino Code for now**)
-- **Public signup is temporarily open**, controlled by `SIGNUP_ENABLED` in `app/lib/auth/constants.ts`. Set it to `false` to return to invite-only: `/signup` then 404s and the login page shows the invitation notice instead of the signup link. Admin invites via `POST /api/admin/users/invite` work either way. Production removed `on_auth_user_created` in migration 018, so self-signed-up accounts have **no role and no permissions** until an admin assigns one on `/users/[id]`.
+- **Public signup is closed** (2026-12-10): `SIGNUP_ENABLED = false` in `app/lib/auth/constants.ts` here and in every other Rhino app, and the shared project's Supabase setting **Allow new users to sign up** is off, so the Auth API refuses sign-ups too. `/signup` 404s and the login page shows the invitation notice. Admin invites via `POST /api/admin/users/invite` still work. Accounts that self-signed-up while it was open have **no role and no permissions** (production removed `on_auth_user_created` in migration 018) until an admin assigns one on `/users/[id]`. Reopening needs both the constant in every app and that Supabase setting.
 - **Email links all land on `/auth/callback`.** It verifies `token_hash` links and PKCE `code` links, sends `type=recovery` and `type=invite` to `/reset-password` and everything else to `/`, and sends failures to `/login?error=<code>`. The login page renders `<AuthCallbackError />`, which shows a fixed message per code, never the raw query value.
   - `SignupForm` and `ForgotPasswordForm` get no `redirectTo`: the package default `${origin}/auth/callback` is the callback. Never pass `resetPath`.
   - The admin invite passes `redirectTo: getInviteRedirectUrl()`, which is **Rhino Code's** callback (`https://code.app.rhinoautoglass.mx/auth/callback`, on the allowlist). Rhino Code runs the same auth-ui 0.7.3 handler, so the invitee chooses a password on Rhino Code's `/reset-password` and starts in Rhino Code, signed in there (with the shared cookie, that session also signs them in to Rhino Access and the other apps). Only invites do this; signup and forgot-password still return here. To switch back, make `getInviteRedirectUrl()` return `${getSiteUrl()}/auth/callback`.
@@ -182,7 +182,7 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 2. Supabase sends invite email via `adminClient.auth.admin.inviteUserByEmail()`, linking to **Rhino Code's** `/auth/callback` (for now). The invitee chooses a password there and starts in Rhino Code
 3. User's role is assigned immediately in `user_roles`
 4. Accounts created directly in the shared project remain without a role until an admin assigns one; production removed `on_auth_user_created` in migration 018
-5. While `SIGNUP_ENABLED` is on, users can also self-register at `/signup`. They confirm via the email link (→ `/auth/callback`), land on the dashboard with no permissions, and wait for an admin to assign a role
+5. Signup is closed (`SIGNUP_ENABLED = false`, Supabase sign-ups off). When it was on, users could self-register at `/signup`. They confirm via the email link (→ `/auth/callback`), land on the dashboard with no permissions, and wait for an admin to assign a role
 
 ### User Deletion
 
@@ -270,7 +270,7 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 | Route | Access | Description |
 |-------|--------|-------------|
 | `/login` | Public | Email/password login |
-| `/signup` | Public while `SIGNUP_ENABLED` | Self-signup; account has no role until an admin assigns one |
+| `/signup` | 404 while `SIGNUP_ENABLED` is false (invite-only since 2026-12-10) | Self-signup; account has no role until an admin assigns one |
 | `/forgot-password`, `/reset-password` | Public | Password reset request and new password (from the email link) |
 | `/auth/callback` | Public | Email-link callback (`@rhino-automotive-glass/auth-ui/server`) |
 | `/` | Authenticated | Home / app launcher: the apps the user holds a permission in (cards open them in a new tab), then Administration tiles (admins only), then their account and permissions. Everyone lands here after signing in here; admin invites currently land in Rhino Code instead |
