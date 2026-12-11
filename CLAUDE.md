@@ -42,10 +42,11 @@ Copy `.env.local.example` to `.env.local`. Required values from Supabase dashboa
 Three Supabase client variants used depending on context:
 - `client.ts` — Browser-side client (uses public anon key, respects RLS)
 - `server.ts` — Server-side client (manages cookies for session persistence)
+- Both cookie-based clients pass `cookieOptions: getAuthCookieOptions(host)` from auth-ui (browser: `window.location.hostname`; server: the `host` header). On `*.app.rhinoautoglass.mx` that scopes the session cookie to the zone, so one sign-in covers every Rhino app; everywhere else (`*.vercel.app`, previews, localhost) it is `{}` and the cookie stays host-only. Every Rhino app's clients must do the same, or sign-in and sign-out stop agreeing between apps. Design: `docs/superpowers/specs/2026-12-10-shared-session-design.md`
 - `admin.ts` — Admin client (uses service role key, bypasses RLS; server-only for `auth.admin.*` calls)
 
 ### Authentication (`app/lib/auth/`)
-- **Auth comes from `@rhino-automotive-glass/auth-ui`** (0.7.2+), the shared package used by every Rhino app (source: `../rhino-auth-ui`; integration standard in its `skills/rhino-auth-ui/SKILL.md`). Do not copy its logic back into this app.
+- **Auth comes from `@rhino-automotive-glass/auth-ui`** (0.8.0+), the shared package used by every Rhino app (source: `../rhino-auth-ui`; integration standard in its `skills/rhino-auth-ui/SKILL.md`). Do not copy its logic back into this app.
   - Forms: `app/(auth)/layout.tsx` renders `AuthLayout` once for `/login`, `/signup`, `/forgot-password` and `/reset-password`; the pages render `LoginForm`, `SignupForm`, `ForgotPasswordForm` and `UpdatePasswordForm` with the browser Supabase client. `/account/password` (dashboard group) renders `ChangePasswordForm`, which checks the current password with a sign-in before changing it.
   - `app/globals.css` must keep `@import "@rhino-automotive-glass/auth-ui/styles.css";` right after Tailwind, or the forms render unstyled.
   - Server entry `@rhino-automotive-glass/auth-ui/server`: `app/auth/callback/route.ts` is `createAuthCallbackHandler({ createClient })`, and `proxy.ts` is `createAuthProxy`.
