@@ -6,10 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Rhino Access is the centralized User & Permission Management hub for the Rhino app ecosystem. It manages users, roles, and fine-grained permissions across 4 apps sharing a single Supabase project:
 
-- **Rhino Access** (this app) — admin hub at rhino-access.vercel.app
-- **Rhino Origin** — origin sheets/formats at rhino-origin.vercel.app
-- **Rhino Code** — product codes/descriptions at rhino-product-code-description.vercel.app
-- **Rhino Stock** — inventory at rhino-stock.vercel.app
+- **Rhino Access** (this app) — admin hub at app.rhinoautoglass.mx
+- **Rhino Origin** — origin sheets/formats at origin.app.rhinoautoglass.mx
+- **Rhino Code** — product codes/descriptions at code.app.rhinoautoglass.mx
+- **Rhino Stock** — inventory at stock.app.rhinoautoglass.mx
+- Also Rhino Plan (plan.app.rhinoautoglass.mx) and Rhino Catalog (catalog.app.rhinoautoglass.mx). The old `*.vercel.app` addresses were the production domains until 2026-12-10
 
 ## Commands
 
@@ -57,7 +58,7 @@ Three Supabase client variants used depending on context:
 - **Public signup is temporarily open**, controlled by `SIGNUP_ENABLED` in `app/lib/auth/constants.ts`. Set it to `false` to return to invite-only: `/signup` then 404s and the login page shows the invitation notice instead of the signup link. Admin invites via `POST /api/admin/users/invite` work either way. Production removed `on_auth_user_created` in migration 018, so self-signed-up accounts have **no role and no permissions** until an admin assigns one on `/users/[id]`.
 - **Email links all land on `/auth/callback`.** It verifies `token_hash` links and PKCE `code` links, sends `type=recovery` and `type=invite` to `/reset-password` and everything else to `/`, and sends failures to `/login?error=<code>`. The login page renders `<AuthCallbackError />`, which shows a fixed message per code, never the raw query value.
   - `SignupForm` and `ForgotPasswordForm` get no `redirectTo`: the package default `${origin}/auth/callback` is the callback. Never pass `resetPath`.
-  - The admin invite passes `redirectTo: getInviteRedirectUrl()`, which is **Rhino Code's** callback (`https://rhino-product-code-description.vercel.app/auth/callback`, on the allowlist). Rhino Code runs the same auth-ui 0.7.3 handler, so the invitee chooses a password on Rhino Code's `/reset-password` and starts in Rhino Code, signed in there (a Rhino Access session would not carry over: separate `*.vercel.app` cookies). Only invites do this; signup and forgot-password still return here. To switch back, make `getInviteRedirectUrl()` return `${getSiteUrl()}/auth/callback`.
+  - The admin invite passes `redirectTo: getInviteRedirectUrl()`, which is **Rhino Code's** callback (`https://code.app.rhinoautoglass.mx/auth/callback`, on the allowlist). Rhino Code runs the same auth-ui 0.7.3 handler, so the invitee chooses a password on Rhino Code's `/reset-password` and starts in Rhino Code, signed in there (with the shared cookie, that session also signs them in to Rhino Access and the other apps). Only invites do this; signup and forgot-password still return here. To switch back, make `getInviteRedirectUrl()` return `${getSiteUrl()}/auth/callback`.
 - **Proxy (`proxy.ts`):** guest-only pages send signed-in users to `/`; `/auth/*` and `/reset-password` are open; every other page sends signed-out users to `/login`. `/api/*` is not redirected: API routes check the session themselves and answer 401/403 JSON.
 - **The shared Supabase email templates build links from `{{ .RedirectTo }}`:**
   ```html
@@ -67,7 +68,7 @@ Three Supabase client variants used depending on context:
   - **Not `{{ .ConfirmationURL }}`** — that returns the session in the URL **fragment** (`#access_token=…`). Fragments are never sent to the server, so a route handler structurally cannot read them.
   - **Not `{{ .SiteURL }}`** — several apps share this Supabase project, but there is only **one** project-wide Site URL and **one** set of email templates. Site URL currently points at Rhino Code (`rhino-product-code-description.vercel.app`), so a `{{ .SiteURL }}`-based link sent Rhino Access invitees to that app. `{{ .RedirectTo }}` resolves to the `redirectTo` the *calling* app passed, so one shared template serves every app.
 - Because the template appends `?token_hash=…`, the `redirectTo` passed from code must carry **no query string of its own** — otherwise the link gets two `?`.
-- Any `redirectTo` / `emailRedirectTo` URL must appear in the project's Auth **Redirect URLs** allowlist (`https://rhino-access.vercel.app/auth/callback` is listed). An unlisted value is silently dropped in favour of Site URL — which lands you back on the wrong app with no error explaining why.
+- Any `redirectTo` / `emailRedirectTo` URL must appear in the project's Auth **Redirect URLs** allowlist (`https://app.rhinoautoglass.mx/auth/callback` must be listed). An unlisted value is silently dropped in favour of Site URL — which lands you back on the wrong app with no error explaining why.
 - `redirect()` throws `NEXT_REDIRECT` internally — do NOT wrap server action calls in try/catch or it will flash an error before the redirect completes
 
 ### Supabase TypeScript Gotcha

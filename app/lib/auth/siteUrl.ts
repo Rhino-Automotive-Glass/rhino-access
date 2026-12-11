@@ -38,7 +38,7 @@ export function getSiteUrl(): string {
  *
  * To land invitees in Rhino Access again, return `${getSiteUrl()}/auth/callback`.
  */
-export const INVITE_APP_URL = 'https://rhino-product-code-description.vercel.app';
+export const INVITE_APP_URL = 'https://code.app.rhinoautoglass.mx';
 
 export function getInviteRedirectUrl(): string {
   return `${INVITE_APP_URL}/auth/callback`;
