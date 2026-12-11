@@ -4,13 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Rhino Access is the centralized User & Permission Management hub for the Rhino app ecosystem. It manages users, roles, and fine-grained permissions across 4 apps sharing a single Supabase project:
+Rhino Access is the centralized User & Permission Management hub for the Rhino app ecosystem. It manages users, roles, and fine-grained permissions across the Rhino apps sharing a single Supabase project:
 
 - **Rhino Access** (this app) — admin hub at app.rhinoautoglass.mx
 - **Rhino Origin** — origin sheets/formats at origin.app.rhinoautoglass.mx
 - **Rhino Code** — product codes/descriptions at code.app.rhinoautoglass.mx
 - **Rhino Stock** — inventory at stock.app.rhinoautoglass.mx
 - Also Rhino Plan (plan.app.rhinoautoglass.mx) and Rhino Catalog (catalog.app.rhinoautoglass.mx). The old `*.vercel.app` addresses were the production domains until 2026-12-10
+
+**Never remove the `*.vercel.app` domains from the Vercel projects.** Each project keeps its old `<project>.vercel.app` name (`rhino-access.vercel.app`, `rhino-product-code-description.vercel.app`, …) as a second Production domain beside its `*.app.rhinoautoglass.mx` address:
+- Each app's `next.config.ts` redirects pages on the old host to the same path on the new one (307, `/api/*` excluded). Old bookmarks and emailed links depend on it.
+- A released `*.vercel.app` name can be claimed by another Vercel account. While Supabase's Redirect URLs still list it, that account could receive genuine password-reset links, token included, for our users.
+- Don't use **Edit** on the old entry: renaming it to the new address took every old address down on 2026-12-10. Add new domains with **Add Domain**.
+- Don't set a Vercel domain redirect on it either. That would also redirect `/api/*`, and a CORS preflight cannot follow a redirect.
+- If a project is renamed, recreated or moved to another team, re-add its old `*.vercel.app` name straight away.
 
 ## Commands
 
