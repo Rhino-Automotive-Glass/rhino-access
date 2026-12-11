@@ -66,7 +66,7 @@ Three Supabase client variants used depending on context:
   ```
   Two things this gets right, both learned the hard way:
   - **Not `{{ .ConfirmationURL }}`** — that returns the session in the URL **fragment** (`#access_token=…`). Fragments are never sent to the server, so a route handler structurally cannot read them.
-  - **Not `{{ .SiteURL }}`** — several apps share this Supabase project, but there is only **one** project-wide Site URL and **one** set of email templates. Site URL currently points at Rhino Code (`rhino-product-code-description.vercel.app`), so a `{{ .SiteURL }}`-based link sent Rhino Access invitees to that app. `{{ .RedirectTo }}` resolves to the `redirectTo` the *calling* app passed, so one shared template serves every app.
+  - **Not `{{ .SiteURL }}`** — several apps share this Supabase project, but there is only **one** project-wide Site URL and **one** set of email templates. Site URL is `https://app.rhinoautoglass.mx` (Rhino Access) since 2026-12-10. Before that it pointed at Rhino Code, so a `{{ .SiteURL }}`-based link sent Rhino Access invitees to that app. `{{ .RedirectTo }}` resolves to the `redirectTo` the *calling* app passed, so one shared template serves every app.
 - Because the template appends `?token_hash=…`, the `redirectTo` passed from code must carry **no query string of its own** — otherwise the link gets two `?`.
 - Any `redirectTo` / `emailRedirectTo` URL must appear in the project's Auth **Redirect URLs** allowlist (`https://app.rhinoautoglass.mx/auth/callback` must be listed). An unlisted value is silently dropped in favour of Site URL — which lands you back on the wrong app with no error explaining why.
 - `redirect()` throws `NEXT_REDIRECT` internally — do NOT wrap server action calls in try/catch or it will flash an error before the redirect completes
@@ -253,6 +253,7 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 - `supabase/migrations/001_expand_rbac.sql` — Full migration file. Run in Supabase SQL editor.
 - The migration handles: creating new tables, seeding roles/permissions/role_permissions, migrating `user_roles` from varchar `role` to FK `role_id`, dropping and recreating dependent RLS policies on `audit_logs` and `product_codes`, adding RPC functions, triggers, and RLS policies.
 - `001` is **run-once and not idempotent** — bare `CREATE TABLE`, and it drops `user_roles.role`. Only run it against a database that has never had it applied.
+- `014` records the launcher-card URL change to `*.app.rhinoautoglass.mx`, already applied by hand on 2026-12-10; re-running it sets the same values.
 - `009` was removed because its broader `role_permissions` read policy is not live in production and did not complete the below-admin access path. `010` remains for fresh replay: it adds DELETE auditing to `user_roles` and creates the `user_permissions` audit trigger. `011` and `012` are live; `012` now preserves the later deleted-actor fix if replayed. Historical `002`, `003`, and `006` abort when the private hierarchy helper exists, preventing them from restoring older function definitions on production. `013` records production security definitions applied through the sibling repository. Review each migration against live definitions before any production application.
 - After running the migration, promote yourself to super_admin:
   ```sql
