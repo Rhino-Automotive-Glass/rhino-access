@@ -10,7 +10,7 @@ export default function AuthRootLayout({
       backgroundImage="/parabrisas-medallones-van-camioneta-autobuses.webp"
       backgroundAlt="Rhino Automotive Glass"
       title="Rhino Access"
-      subtitle="User & Permission Management"
+      subtitle="Gestión de usuarios y permisos"
     >
       {children}
     </AuthLayout>
