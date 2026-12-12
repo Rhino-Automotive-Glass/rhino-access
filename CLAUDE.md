@@ -54,7 +54,7 @@ Three Supabase client variants used depending on context:
 - `admin.ts` — Admin client (uses service role key, bypasses RLS; server-only for `auth.admin.*` calls)
 
 ### Authentication (`app/lib/auth/`)
-- **Auth comes from `@rhino-automotive-glass/auth-ui`** (0.9.0+), the shared package used by every Rhino app (source: `../rhino-auth-ui`; integration standard in its `skills/rhino-auth-ui/SKILL.md`). Do not copy its logic back into this app.
+- **Auth comes from `@rhino-automotive-glass/auth-ui`** (0.9.1+), the shared package used by every Rhino app (source: `../rhino-auth-ui`; integration standard in its `skills/rhino-auth-ui/SKILL.md`). Do not copy its logic back into this app.
   - Screens: `app/(auth)/layout.tsx` renders `AuthLayout` once (title "Rhino Access", subtitle "Gestión de usuarios y permisos") for `/login`, `/signup`, `/forgot-password` and `/reset-password`; each page renders only the package's screen (`LoginScreen`, `SignupScreen`, `ForgotPasswordScreen`, `ResetPasswordScreen`) with the browser Supabase client. All login text, Supabase errors included, is Spanish and comes from the package (since 0.9.0, 2026-12-11): add no headings, links or notices around a screen. `/account/password` (dashboard group) renders `ChangePasswordForm`, which checks the current password with a sign-in before changing it.
   - `app/globals.css` must keep `@import "@rhino-automotive-glass/auth-ui/styles.css";` right after Tailwind, or the forms render unstyled.
   - Server entry `@rhino-automotive-glass/auth-ui/server`: `app/auth/callback/route.ts` is `createAuthCallbackHandler({ createClient })`, and `proxy.ts` is `createAuthProxy`.
