@@ -18,6 +18,7 @@ interface AuditEntry {
   new_data: Record<string, unknown> | null;
   user_id: string | null;
   user_email: string | null;
+  server_recorded: boolean;
   created_at: string;
 }
 
@@ -211,6 +212,9 @@ export default function AuditPage() {
                     </p>
                     <p className="text-xs text-slate-400 mt-0.5">
                       by {entry.user_email ?? 'system'}
+                      {!entry.server_recorded && (
+                        <span className="ml-2 text-amber-300">Legacy entry · unverified</span>
+                      )}
                     </p>
                     {/* A delete has no new_data, so showing only that would
                         render the most important rows — access being revoked —

@@ -1,6 +1,10 @@
 import type { UserStatus } from '@/app/lib/users/status';
 
 const STATUS_STYLES: Record<UserStatus, { label: string; className: string }> = {
+  removing: {
+    label: 'Removal pending',
+    className: 'bg-amber-500/15 text-amber-300 ring-1 ring-inset ring-amber-500/30',
+  },
   deactivated: {
     label: 'Deactivated',
     className: 'bg-red-500/15 text-red-300 ring-1 ring-inset ring-red-500/30',

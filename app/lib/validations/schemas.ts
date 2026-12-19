@@ -14,6 +14,18 @@ export const updateUserRoleSchema = z.object({
 
 const permissionIdArraySchema = z.array(z.string().uuid());
 
+const revisionSchema = z.string().regex(/^[a-f0-9]{32}$/);
+
+export const overrideSnapshotSchema = z.object({
+  user_id: z.string().uuid(),
+  role_id: z.string().uuid().nullable(),
+  role_permission_ids: permissionIdArraySchema,
+  revision: revisionSchema,
+  data: z.array(z.object({ permission_id: z.string().uuid(), granted: z.boolean() })),
+});
+
+export type OverrideSnapshot = z.infer<typeof overrideSnapshotSchema>;
+
 function findDuplicate(values: string[]) {
   const seen = new Set<string>();
   return values.find((value) => {
@@ -24,11 +36,16 @@ function findDuplicate(values: string[]) {
 }
 
 export const updateUserPermissionsSchema = z
-  .object({
-    grants: permissionIdArraySchema.default([]),
-    revokes: permissionIdArraySchema.default([]),
+  .strictObject({
+    grants: permissionIdArraySchema,
+    revokes: permissionIdArraySchema,
+    revision: revisionSchema,
+    clear: z.boolean().default(false),
   })
-  .superRefine(({ grants, revokes }, ctx) => {
+  .superRefine(({ grants, revokes, clear }, ctx) => {
+    if ((grants.length + revokes.length === 0) !== clear) {
+      ctx.addIssue({ code: 'custom', message: 'Confirm clearing all overrides explicitly' });
+    }
     const duplicateGrant = findDuplicate(grants);
     if (duplicateGrant) {
       ctx.addIssue({

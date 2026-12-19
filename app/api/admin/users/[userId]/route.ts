@@ -7,17 +7,6 @@ import {
 import { createAdminClient } from '@/app/lib/supabase/admin';
 import { getUserStatus } from '@/app/lib/users/status';
 
-function logDeleteStepError(
-  step: string,
-  userId: string,
-  error: { message: string }
-) {
-  console.error(`Delete user failed during ${step}`, {
-    userId,
-    error: error.message,
-  });
-}
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ userId: string }> }
@@ -38,23 +27,35 @@ export async function GET(
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
+    const pending = await adminClient.rpc('pending_access_removals', { p_user_ids: [userId] });
+    if (pending.error || !Array.isArray(pending.data)) {
+      return NextResponse.json({ error: 'Could not check pending removal' }, { status: 500 });
+    }
+
     // Get user's role
-    const { data: roleData } = await supabase
+    const { data: roleData, error: roleError } = await supabase
       .from('user_roles')
       .select('role_id, assigned_at, roles(id, name, display_name, hierarchy_level)')
       .eq('user_id', userId)
       .maybeSingle();
+
+    if (roleError || (roleData && !roleData.roles)) {
+      return NextResponse.json({ error: 'Could not read user role' }, { status: 500 });
+    }
 
     // Get the role's default permission IDs
     const roleId = roleData?.role_id;
     let rolePermissionIds: string[] = [];
 
     if (roleId) {
-      const { data: rolePerms } = await supabase
+      const { data: rolePerms, error: permsError } = await supabase
         .from('role_permissions')
         .select('permission_id')
         .eq('role_id', roleId);
 
+      if (permsError) {
+        return NextResponse.json({ error: 'Could not read role permissions' }, { status: 500 });
+      }
       rolePermissionIds = (rolePerms ?? []).map(
         (rp: { permission_id: string }) => rp.permission_id
       );
@@ -77,7 +78,7 @@ export async function GET(
       role_permission_ids: rolePermissionIds,
       assigned_at: roleData?.assigned_at ?? authUser.user.created_at,
       created_at: authUser.user.created_at,
-      status: getUserStatus(authUser.user),
+      status: pending.data.includes(userId) ? 'removing' : getUserStatus(authUser.user),
       invited_at: authUser.user.invited_at ?? null,
       last_sign_in_at: authUser.user.last_sign_in_at ?? null,
       is_banned: !!authUser.user.banned_until,
@@ -112,7 +113,6 @@ export async function DELETE(
 
     const hierarchyResult = await requireTargetUserBelowRequester(
       supabase,
-      user.id,
       userId,
       'delete'
     );
@@ -120,44 +120,29 @@ export async function DELETE(
 
     const adminClient = createAdminClient();
 
-    // A soft delete leaves the auth.users row in place, so the FK cascades never
-    // fire — RBAC rows have to be removed explicitly. Do this before revoking
-    // sign-in so a failure here leaves the user fully intact and retryable.
-    const { error: permissionsError } = await supabase
-      .from('user_permissions')
-      .delete()
-      .eq('user_id', userId);
-
-    if (permissionsError) {
-      logDeleteStepError('removing permission overrides', userId, permissionsError);
+    const { data: prepared, error: revokeError } = await supabase.rpc('prepare_user_removal', {
+      p_user_id: userId,
+    });
+    if (revokeError || prepared !== true) {
+      console.error('Could not revoke user access', { userId, code: revokeError?.code });
       return NextResponse.json(
-        { error: 'Failed to remove the user’s permission overrides' },
-        { status: 400 }
+        { error: 'Could not revoke user access' },
+        { status: revokeError?.code === '42501' ? 403 : 500 }
       );
     }
 
-    const { error: rolesError } = await supabase
-      .from('user_roles')
-      .delete()
-      .eq('user_id', userId);
-
-    if (rolesError) {
-      logDeleteStepError('removing role assignment', userId, rolesError);
+    // A lost Auth response can still mean the soft delete committed.
+    const { error: authError } = await adminClient.auth.admin.deleteUser(userId, true);
+    const { data: complete, error: checkError } = await adminClient.rpc('access_removal_complete', {
+      p_user_id: userId,
+    });
+    if (checkError || complete !== true) {
+      console.error('User removal pending', { userId, code: checkError?.code ?? authError?.code });
       return NextResponse.json(
-        { error: 'Failed to remove the user’s role assignment' },
-        { status: 400 }
+        { error: 'Access revoked. Could not confirm sign-in deactivation. Refresh and retry removal if still listed.' },
+        { status: 503 }
       );
     }
-
-    // Soft delete: revokes sign-in and hides the user from listings via
-    // deleted_at, while preserving audit history and audit_logs references.
-    const { error } = await adminClient.auth.admin.deleteUser(userId, true);
-
-    if (error) {
-      logDeleteStepError('deactivating auth user', userId, error);
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
-
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('API error:', error);

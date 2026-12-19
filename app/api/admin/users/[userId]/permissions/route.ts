@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  requirePermission,
-  requireTargetUserBelowRequester,
-} from '@/app/lib/rbac/apiMiddleware';
-import { updateUserPermissionsSchema } from '@/app/lib/validations/schemas';
+import { requirePermission } from '@/app/lib/rbac/apiMiddleware';
+import { overrideSnapshotSchema, updateUserPermissionsSchema } from '@/app/lib/validations/schemas';
 
 /** GET — list user-specific permission overrides */
 export async function GET(
@@ -20,16 +17,28 @@ export async function GET(
   const { userId } = await params;
   const { supabase } = authResult;
 
-  const { data, error } = await supabase
-    .from('user_permissions')
-    .select('permission_id, granted')
-    .eq('user_id', userId);
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+  const { data, error } = await supabase.rpc('get_user_override_snapshot', {
+    p_user_id: userId,
+  });
+  if (error) return overrideError(error);
+  const snapshot = overrideSnapshotSchema.safeParse(data);
+  if (!snapshot.success || snapshot.data.user_id !== userId) {
+    return NextResponse.json({ error: 'Incomplete permission data' }, { status: 500 });
   }
+  return NextResponse.json(snapshot.data, { headers: { 'Cache-Control': 'no-store' } });
+}
 
-  return NextResponse.json({ data: data ?? [] });
+function overrideError({ code }: { code: string }) {
+  const errors: Record<string, [number, string]> = {
+    '42501': [403, 'Cannot manage permissions for this user'],
+    P0002: [404, 'User not found'],
+    '40001': [409, 'Permissions changed. Reload before saving.'],
+    '22000': [400, 'Invalid permission IDs'],
+    '22023': [400, 'Invalid permission replacement'],
+  };
+  const [status, error] = errors[code]
+    ?? [500, 'Could not process permission overrides'];
+  return NextResponse.json({ error }, { status });
 }
 
 /** PUT — replace all user-specific permission overrides */
@@ -46,49 +55,23 @@ export async function PUT(
 
   try {
     const { userId } = await params;
-    const body = await request.json();
-
-    const parsed = updateUserPermissionsSchema.safeParse(body);
+    const parsed = updateUserPermissionsSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
-      const { fieldErrors, formErrors } = parsed.error.flatten();
       return NextResponse.json(
-        {
-          error:
-            formErrors[0] ??
-            fieldErrors.grants?.[0] ??
-            fieldErrors.revokes?.[0] ??
-            fieldErrors,
-        },
+        { error: parsed.error.issues[0]?.message ?? 'Invalid override request' },
         { status: 400 }
       );
     }
 
-    const { grants, revokes } = parsed.data;
-    const { supabase, user } = authResult;
-
-    const hierarchyResult = await requireTargetUserBelowRequester(
-      supabase,
-      user.id,
-      userId,
-      'update permissions for'
-    );
-    if (hierarchyResult instanceof NextResponse) return hierarchyResult;
-
-    const { error } = await supabase.rpc('replace_user_permission_overrides', {
+    const { grants, revokes, revision, clear } = parsed.data;
+    const { error } = await authResult.supabase.rpc('replace_user_permission_overrides', {
       p_user_id: userId,
       p_grants: grants,
       p_revokes: revokes,
+      p_revision: revision,
+      p_clear: clear,
     });
-
-    if (error) {
-      return NextResponse.json(
-        { error: error.message },
-        {
-          status:
-            error.code === '42501' ? 403 : error.code === 'P0002' ? 404 : 400,
-        }
-      );
-    }
+    if (error) return overrideError(error);
 
     return NextResponse.json({ success: true });
   } catch (error) {

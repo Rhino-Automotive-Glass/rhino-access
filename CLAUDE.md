@@ -25,8 +25,8 @@ Rhino Access is the centralized User & Permission Management hub for the Rhino a
 - `npm run build` — Production build
 - `npm start` — Start production server
 - `npm run lint` — Run ESLint
-
-No test framework is configured.
+- `npm test` — Route unit tests (`tests/*.test.ts`, `node:test` through `tsx`, Supabase mocked)
+- `npm run test:db` — Database suite (`tests/database.sh`): replays every migration plus `tests/legacy.sql` and `tests/access.sql` in a throwaway, network-isolated Docker Postgres. Needs Docker; never touches the shared project
 
 ## Environment Variables
 
@@ -112,7 +112,8 @@ Roles are database-driven (not hardcoded). Defined in the `roles` table with a `
 - You can only delete users with a level **below** your own
 - You cannot change your own role or delete yourself
 - RLS policies enforce this at the database level via `current_user_hierarchy_level()`
-- API routes also validate hierarchy before mutations
+- API routes check each target with `access_target_levels(user_id)` (through `requireTargetUserBelowRequester` in `app/lib/rbac/apiMiddleware.ts`). It returns `{ requesterLevel, targetLevel, pendingRemoval }`. It raises an error instead of returning when the caller is below 80, the target is missing or soft-deleted, the target is at or above the caller, or the target is the caller. A failed or hidden lookup can never read as level 0. A missing `user_roles` row is level 0
+- Every `user_roles` and `user_permissions` write passes the `guard_*_assignment` triggers. They refuse a target that is soft-deleted or has a pending removal. For a signed-in role write they also require `access.manage_users` and set `assigned_by` to the caller. Direct `DELETE` on `user_roles` is revoked; removal goes through `prepare_user_removal`
 
 ### Permissions
 
@@ -150,6 +151,10 @@ On the `/users/[id]` page, admins can grant or deny individual permissions beyon
 - **Deny** (red) — revokes a permission the role normally includes
 - Overrides are stored in `user_permissions` with `granted: true/false`
 - Deny always wins over both role grants and user grants
+- Reads and saves go through RPCs only. Clients cannot write `user_permissions` directly, and admins can no longer read other users' overrides through RLS. Both RPCs require `access.manage_permissions` and a target below you that has no pending removal:
+  - `get_user_override_snapshot(user_id)` returns the role, the role's permission IDs, the overrides and a `revision` (an md5 of the snapshot).
+  - `replace_user_permission_overrides(user_id, grants, revokes, revision, clear)` saves atomically under a per-user advisory lock. A stale `revision` raises `40001`, which the API returns as 409 "Permissions changed. Reload before saving." `clear` must be true exactly when both lists are empty, so a failed or incomplete read can never wipe a user's overrides. If the read fails, `/users/[id]` keeps editing disabled.
+  - The older three-argument function was moved to the `private` schema and cannot be called from outside.
 
 ### How Permission Checks Work
 
@@ -194,7 +199,10 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 ### User Deletion
 
 - `DELETE /api/admin/users/[userId]` soft-deletes a user (`deleteUser(id, true)`) — sign-in is revoked and `deleted_at` is set, but the `auth.users` row and audit history survive
-- Deletes `user_permissions` and `user_roles` first. This is required, not just tidiness: a soft delete leaves the `auth.users` row in place, so the `ON DELETE CASCADE` FKs never fire. Each step is error-checked, and cleanup runs before the soft delete so a failure leaves the user intact and the call retryable
+- Two phases, because the Auth call cannot join a database transaction:
+  1. `prepare_user_removal(user_id)` runs as the admin, in one transaction. It records a marker in `private.pending_user_removals`, deletes the user's `user_permissions` and `user_roles` and writes a `user_removal_pending` audit row. A soft delete leaves the `auth.users` row in place, so the `ON DELETE CASCADE` FKs never fire; that is why the rows are deleted here. While the marker exists, the guard triggers refuse new roles and overrides for the user.
+  2. `deleteUser(id, true)`, then `access_removal_complete(user_id)` (service role) confirms the outcome. The `complete_access_removal` trigger on `auth.users` fires when `deleted_at` is set. In the same Auth transaction it removes the marker and writes the `delete` audit row with the original actor.
+- If the Auth call fails or its response is lost, the route answers 503. Access is already revoked, and the user is listed as **Removal pending** (`status: 'removing'`, from `pending_access_removals()`) with a **Retry removal** button. Retrying the same DELETE resumes the removal safely. Never clear a pending marker or restore a role by hand while deactivation is unresolved
 - Soft-deleted users are filtered out of listings by the `deleted_at` checks in `/api/admin/users` and `/api/admin/users/[userId]`, and by `get_app_access_counts()`
 - Protected by hierarchy check — cannot delete users at or above your own level
 - Cannot delete yourself
@@ -205,7 +213,7 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 - `PUT /api/admin/users/[userId]/password` calls `updateUserById(id, { password, email_confirm: true })`. The password works in every Rhino app, since they share the Supabase project. `email_confirm` lets an invited user who never accepted the invite sign in; without it Supabase refuses with "Email not confirmed".
 - **Guarded by `requireMinLevel(80)`, not `manage_users`.** Setting a password lets the admin sign in as that user. `manage_users` can be granted to a sub-80 user through an override, and RLS hides other users' roles from them, so `requireTargetUserBelowRequester` would read every target as level 0 and pass — account takeover of anyone, admins included. Plus the hierarchy check (target strictly below you) and no self-reset.
 - Length: `MIN_PASSWORD_LENGTH` (6) to `MAX_PASSWORD_LENGTH` (72, bcrypt's limit), both in `app/lib/auth/passwordLimits.ts`. Supabase's own policy errors are passed through.
-- Audited best-effort via `log_audit_event('password_set', 'user', <target>, { set_by, email_was_confirmed })`. The password is never logged or returned. Existing sessions of the user are not revoked; setting a password does not lift a deactivation.
+- Audited best-effort via `record_access_auth_event(actor, target, 'password_set', email_was_confirmed => …)` with the service role. The actor comes from `getUser()`, never from the request body. The response carries `auditRecorded`, so a failed audit write is visible without setting the password again. The password is never logged or returned. Existing sessions of the user are not revoked; setting a password does not lift a deactivation.
 
 ---
 
@@ -228,25 +236,43 @@ const { data: perms } = await supabase.rpc('get_user_permissions', {
 - `get_user_permissions(p_user_id)` — returns table of (app, action, resource) for a user
 - `current_user_hierarchy_level()` — returns int for current auth user (used in RLS policies)
 
+Rhino Access RPCs (migration `20261219200122`). The first group is callable by `authenticated` and checks permissions inside:
+- `access_target_levels(user_id)` — hierarchy check for admin mutations (see Hierarchy enforcement)
+- `get_user_override_snapshot(user_id)` / `replace_user_permission_overrides(user_id, grants, revokes, revision, clear)` — override reads and saves (see User-Specific Overrides)
+- `prepare_user_removal(user_id)` — phase 1 of user removal
+- `search_access_audit(q, limit, offset)` — `search_audit_logs` plus the `server_recorded` flag
+
+These are service-role only:
+- `pending_access_removals(user_ids[])`
+- `access_removal_complete(user_id)`
+- `record_access_auth_event(actor, target, event, requested_role, email_was_confirmed)` — `invite` and `password_set` events only, no free-form JSON
+
+`log_audit_event` can no longer be executed by `authenticated` or `anon`.
+
 ### Triggers
 - `on_auth_user_created` was removed in production migration 018; direct accounts have no role until assigned
 - `audit_user_role_changes` on `user_roles` — INSERT/UPDATE/**DELETE** → `audit_logs` (migration 010 added DELETE; without it, revoking access was unrecorded)
 - `audit_user_permission_changes` on `user_permissions` — INSERT/UPDATE/DELETE → `audit_logs`. `resource_id` is the *subject* user, so filtering the audit log by a user id returns their role and override history together
 - `set_roles_updated_at` / `set_user_roles_updated_at` — auto-updates `updated_at`
+- `guard_role_assignment` on `user_roles` / `guard_override_assignment` on `user_permissions` (BEFORE INSERT/UPDATE) — see Hierarchy enforcement
+- `complete_access_removal` on `auth.users` (AFTER UPDATE OF `deleted_at`) — phase 2 of user removal
+- `stamp_audit_actor` on `audit_logs` (BEFORE INSERT, signed-in sessions only) — overwrites `user_id`, `user_email` and `created_at` with the real caller and time
 
 ### Audit coverage
-Production has a `System can insert audit logs` policy allowing any authenticated user to insert a row with their own `user_id`. The trigger and RPC writers remain:
+Since migration `20261219200122`, clients can no longer write `audit_logs`. The `System can insert audit logs` policy is gone, INSERT/UPDATE/DELETE are revoked from `authenticated` and `anon`, and `log_audit_event` is no longer executable by them. Only these write it:
 - **Triggers** (above) cover role and override changes from any client, including the child apps.
-- **`log_audit_event(action, resource_type, resource_id, new_data, old_data)`** — RPC for events with no table mutation of their own to hang a trigger off. Requires level >= 80. The direct INSERT policy permits lower-privilege sessions to write entries attributed to themselves; review it separately before treating audit history as tamper resistant. The invite route uses this RPC to record the invited address.
+- **Security-definer RPCs:** `prepare_user_removal`, the `complete_access_removal` trigger, and `record_access_auth_event`, which the invite and password routes call with the service role.
+
+`audit_logs.server_recorded` is `false` for every row that existed before the migration and `true` for new rows. The audit viewer marks the old rows **Legacy entry · unverified**, because the earlier INSERT policy let any user write rows attributed to themselves. `audit_logs_action_check`, which came from Rhino Code, still restricts `action` to `create`/`update`/`delete`/`toggle_verified`, now plus `invite` and `password_set`. Before the migration, the invite and password audit writes were rejected by this check.
 
 Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are never populated — triggers cannot see request headers.
 
 ### RLS Policy Summary
 - `roles` / `permissions` — all authenticated can read; only super_admin (level 100) can modify
 - `role_permissions` — admin+ (level 80) can read; only super_admin can modify. A sub-80 user granted `access.manage_users` through an override still cannot read other users' roles or role permissions; the API's permission gate alone does not grant RLS access.
-- `user_roles` — users can read their own; admin+ can read all; admin+ can insert/update with hierarchy check
-- `user_permissions` — users can read their own; admin+ can read/manage all
-- `audit_logs` — admin+ can read; authenticated users can insert rows attributed to their own user ID
+- `user_roles` — users can read their own; admin+ can read all; admin+ can insert/update with hierarchy check (plus the guard trigger). No client DELETE
+- `user_permissions` — users can read their own. Clients have no other access: admins read and write through the override RPCs
+- `audit_logs` — admin+ can read. Clients have no INSERT/UPDATE/DELETE
 - `product_codes` — public can read; editor+ (level 60) can create and edit; QA (level 50) can change only `verified`; admin+ can delete
 
 ### Migration
@@ -255,7 +281,9 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 >
 > The remote history contains timestamped migrations that do not correspond to files here. They belong to sibling apps sharing this Supabase project. Reconciling histories via `supabase migration repair` would write this repo's version numbers into a `schema_migrations` table another repo also manages. Coordinate across repos before doing that; until then, apply migrations by hand.
 
-**Applying a migration:** open the SQL editor for the project, paste the whole file, run it. Each file wraps itself in `BEGIN`/`COMMIT`, so it fully applies or fully rolls back.
+**Applying a migration:** open the SQL editor for the project, paste the whole file, run it. Each file wraps itself in `BEGIN`/`COMMIT`, so it fully applies or fully rolls back. Equivalent from the CLI: `supabase db query --remote -f <file>`. It runs the file directly and, unlike `db push`, records nothing in `schema_migrations`. Use `supabase db query --remote --read-only "<sql>"` to inspect production before and after.
+
+- `20261219200122_harden_access_mutations.sql` — applied to production on 2026-12-19. It must ship together with the matching Rhino Access build: the build needs its RPCs, and older builds lose direct override and audit writes once it is applied. Runbook: `supabase/diagnostics/access-mutation-rollout.md`. It is not idempotent (bare `CREATE TABLE`/`FUNCTION`/`TRIGGER`), so never re-run it. `npm run test:db` replays it after the numbered files.
 
 - `supabase/migrations/001_expand_rbac.sql` — Full migration file. Run in Supabase SQL editor.
 - The migration handles: creating new tables, seeding roles/permissions/role_permissions, migrating `user_roles` from varchar `role` to FK `role_id`, dropping and recreating dependent RLS policies on `audit_logs` and `product_codes`, adding RPC functions, triggers, and RLS policies.
@@ -295,10 +323,10 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 | GET | `/api/me/permissions` | `requireAuth` | Current user's role + resolved permissions |
 | GET | `/api/admin/users` | `manage_users` | List all users with roles |
 | GET | `/api/admin/users/[userId]` | `manage_users` | User detail with role permission IDs |
-| DELETE | `/api/admin/users/[userId]` | `requireMinLevel(80)` + hierarchy check | Soft-delete user (revoke sign-in, keep audit history) |
+| DELETE | `/api/admin/users/[userId]` | `requireMinLevel(80)` + hierarchy check | Two-phase removal: revoke access, then soft-delete (503 = removal pending, retry the same call) |
 | PUT | `/api/admin/users/[userId]/role` | `manage_users` + hierarchy check | Update user's role |
 | PUT | `/api/admin/users/[userId]/password` | `requireMinLevel(80)` + hierarchy check | Set a user's password (admin reset; not forced to change) |
-| GET/PUT | `/api/admin/users/[userId]/permissions` | `manage_permissions` | User-specific permission overrides |
+| GET/PUT | `/api/admin/users/[userId]/permissions` | `manage_permissions` | Override snapshot with `revision` / revision-checked replace (409 when stale) |
 | POST | `/api/admin/users/invite` | `manage_users` + hierarchy check | Invite user by email with role |
 | GET | `/api/admin/roles` | `requireAuth` | List all roles |
 | GET | `/api/admin/roles/[roleId]/permissions` | `manage_users` | Role's default permission IDs |

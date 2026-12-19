@@ -45,7 +45,6 @@ export async function PUT(
 
     const hierarchyResult = await requireTargetUserBelowRequester(
       supabase,
-      user.id,
       userId,
       'set the password of'
     );
@@ -87,24 +86,21 @@ export async function PUT(
     // Best effort, as in the invite route: the password has already changed,
     // so a failed audit write is logged rather than reported as a failure.
     // Never record the password itself.
-    const { error: auditError } = await supabase.rpc('log_audit_event', {
-      p_action: 'password_set',
-      p_resource_type: 'user',
-      p_resource_id: userId,
-      p_new_data: {
-        set_by: user.id,
-        email_was_confirmed: emailWasConfirmed,
-      },
+    const { error: auditError } = await adminClient.rpc('record_access_auth_event', {
+      p_actor_id: user.id,
+      p_target_id: userId,
+      p_event: 'password_set',
+      p_email_was_confirmed: emailWasConfirmed,
     });
 
     if (auditError) {
       console.error('Password set but audit logging failed', {
         userId,
-        error: auditError.message,
+        code: auditError.code,
       });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, auditRecorded: !auditError });
   } catch (error) {
     console.error('API error:', error);
     return NextResponse.json(
