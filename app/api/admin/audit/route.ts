@@ -4,7 +4,7 @@ import { requirePermission } from '@/app/lib/rbac/apiMiddleware';
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
-/** Row shape returned by the search_audit_logs RPC (migration 011). */
+/** Row shape returned by the search_access_audit RPC. */
 interface AuditRow {
   id: string;
   action: string;
@@ -17,6 +17,7 @@ interface AuditRow {
   created_at: string;
   /** Window count repeated on every row; stripped before responding. */
   total_count: number;
+  server_recorded: boolean;
 }
 
 function parseIntParam(value: string | null, fallback: number) {
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
   const offset = Math.max(parseIntParam(searchParams.get('offset'), 0), 0);
   const query = searchParams.get('q')?.trim() || null;
 
-  const { data, error } = await supabase.rpc('search_audit_logs', {
+  const { data, error } = await supabase.rpc('search_access_audit', {
     p_query: query,
     p_limit: limit,
     p_offset: offset,

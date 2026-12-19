@@ -82,30 +82,34 @@ export async function requirePermission(
   return { user, supabase };
 }
 
-export async function getUserHierarchyLevel(
-  supabase: SupabaseClient,
-  userId: string
-): Promise<number> {
-  const { data } = await supabase
-    .from('user_roles')
-    .select('roles(hierarchy_level)')
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  const rolesJoin = data?.roles as unknown as { hierarchy_level: number } | null;
-  return rolesJoin?.hierarchy_level ?? 0;
+function hierarchyFailure() {
+  return NextResponse.json({ error: 'Could not verify user hierarchy' }, { status: 500 });
 }
 
 export async function requireTargetUserBelowRequester(
   supabase: SupabaseClient,
-  requesterUserId: string,
   targetUserId: string,
-  action: string
+  action: 'delete' | 'change the role of' | 'set the password of'
 ): Promise<NextResponse | TargetHierarchyResult> {
-  const requesterLevel = await getUserHierarchyLevel(supabase, requesterUserId);
-  const targetLevel = await getUserHierarchyLevel(supabase, targetUserId);
+  const { data, error } = await supabase.rpc('access_target_levels', {
+    p_user_id: targetUserId,
+  });
+  if (error?.code === 'P0002' || error?.code === '22P02') {
+    return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  }
+  if (error?.code === '42501') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+  if (error || !Number.isInteger(data?.requesterLevel) ||
+      !Number.isInteger(data?.targetLevel) || typeof data?.pendingRemoval !== 'boolean') {
+    return hierarchyFailure();
+  }
 
-  if (targetLevel >= requesterLevel) {
+  if (data.pendingRemoval && action !== 'delete') {
+    return NextResponse.json({ error: 'User removal is pending' }, { status: 409 });
+  }
+  const { requesterLevel, targetLevel } = data;
+  if (requesterLevel < 80 || targetLevel >= requesterLevel) {
     return NextResponse.json(
       { error: `Cannot ${action} a user at or above your own level` },
       { status: 403 }
@@ -128,7 +132,8 @@ export async function requireMinLevel(
 
   const { user, supabase } = authResult;
 
-  const level = await getUserHierarchyLevel(supabase, user.id);
+  const { data: level, error } = await supabase.rpc('current_user_hierarchy_level');
+  if (error || !Number.isInteger(level)) return hierarchyFailure();
   if (level < minLevel) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }

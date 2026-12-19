@@ -70,7 +70,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     } finally {
       resetAuthState(null);
       setIsLoading(false);
-      window.location.assign('/login');
+      window.location.replace(new URL('/login', window.location.origin));
     }
   }, [resetAuthState, supabase]);
 
@@ -120,18 +120,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    refreshRole();
-
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
-      // INITIAL_SESSION fires on subscribe and just replays the session the
-      // refreshRole() above already covers. TOKEN_REFRESHED is the same session
-      // with a newer access token, so the resolved permissions are unchanged.
-      if (event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') return;
+      // Subscribe once. INITIAL_SESSION starts the authoritative server read.
+      if (event === 'TOKEN_REFRESHED') return;
 
-      if (session?.user) {
-        refreshRole();
+      if (event === 'INITIAL_SESSION' || session?.user) {
+        void refreshRole();
       } else {
         resetAuthState(null);
         setIsLoading(false);

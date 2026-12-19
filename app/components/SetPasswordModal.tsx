@@ -85,6 +85,10 @@ export default function SetPasswordModal({
 
       if (res.ok) {
         toast('success', `Password set. Share it with ${email} directly.`);
+        const result = await res.json();
+        if (result.auditRecorded === false) {
+          toast('error', 'Password changed, but audit logging failed. Contact an administrator.');
+        }
         close();
         return;
       }

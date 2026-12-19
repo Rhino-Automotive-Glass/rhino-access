@@ -8,6 +8,7 @@ import Modal from '@/app/components/ui/Modal';
 import SetPasswordModal from '@/app/components/SetPasswordModal';
 import { toast } from '@/app/components/ui/Toast';
 import UserStatusBadge from '@/app/components/ui/UserStatusBadge';
+import type { OverrideSnapshot } from '@/app/lib/validations/schemas';
 import type { UserStatus } from '@/app/lib/users/status';
 import { getAppMetadata } from '@/app/lib/rbac/permissions';
 
@@ -47,16 +48,29 @@ export default function UserDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id: userId } = use(params);
+  const { id } = use(params);
+  return <UserEditor key={id} userId={id} />;
+}
+
+async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
+  const res = await fetch(path, { signal, cache: 'no-store' });
+  if (!res.ok) throw new Error('Failed to load user information');
+  return res.json();
+}
+
+function UserEditor({ userId }: { userId: string }) {
   const { hasPermission, role: myRole, apps, isLoading: authLoading } = useRole();
   const router = useRouter();
 
   const [userDetail, setUserDetail] = useState<UserDetail | null>(null);
   const [roles, setRoles] = useState<RoleDef[]>([]);
-  const [selectedRoleId, setSelectedRoleId] = useState('');
   const [allPermissions, setAllPermissions] = useState<PermissionDef[]>([]);
   const [rolePermIds, setRolePermIds] = useState<Set<string>>(new Set());
   const [userOverrides, setUserOverrides] = useState<Map<string, boolean>>(new Map());
+  const [revision, setRevision] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
   const [saving, setSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -75,9 +89,60 @@ export default function UserDetailPage({
   useEffect(() => {
     if (authLoading || !canManageUsers) return;
 
-    loadData(canManagePermissions);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, authLoading, canManageUsers, canManagePermissions]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async () => {
+      setIsLoading(true);
+      setRevision(null);
+      setLoadError(false);
+      try {
+        const [user, rolesResult] = await Promise.all([
+          getJson<UserDetail>(`/api/admin/users/${userId}`, signal),
+          getJson<{ data: RoleDef[] }>('/api/admin/roles', signal),
+        ]);
+        if (user.id !== userId || !Array.isArray(rolesResult.data)) throw new Error();
+        const editable = canManagePermissions && user.status !== 'removing' &&
+          (user.role?.hierarchy_level ?? 0) < (myRole?.hierarchy_level ?? 0);
+        if (editable) {
+          const [definitions, snapshot] = await Promise.all([
+            getJson<{ data: PermissionDef[] }>('/api/admin/permissions', signal),
+            getJson<OverrideSnapshot>(`/api/admin/users/${userId}/permissions`, signal),
+          ]);
+          if (signal.aborted) return;
+          const ids = new Set(definitions.data.map((p) => p.id));
+          if (snapshot.user_id !== userId || !snapshot.revision ||
+              snapshot.data.some((o) => !ids.has(o.permission_id) || typeof o.granted !== 'boolean') ||
+              snapshot.role_permission_ids.some((id) => !ids.has(id))) {
+            throw new Error('Incomplete permission snapshot');
+          }
+          // Delegated managers may not see user_roles through ordinary RLS.
+          user.role_id = snapshot.role_id ?? '';
+          user.role = rolesResult.data.find((r) => r.id === snapshot.role_id) ?? null;
+          if (snapshot.role_id && !user.role) throw new Error('Missing role');
+          setRolePermIds(new Set(snapshot.role_permission_ids));
+          setAllPermissions(definitions.data);
+          setUserOverrides(new Map(snapshot.data.map((o) => [o.permission_id, o.granted])));
+          setRevision(snapshot.revision);
+        }
+        if (signal.aborted) return;
+        setUserDetail(user);
+        setRoles(rolesResult.data);
+        setDirty(false);
+      } catch {
+        if (!signal.aborted) setLoadError(true);
+      } finally {
+        if (!signal.aborted) setIsLoading(false);
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [userId, authLoading, canManageUsers, canManagePermissions, myRole?.hierarchy_level, reload]);
+
+  const refreshEditor = () => {
+    setRevision(null);
+    setIsLoading(true);
+    setReload((value) => value + 1);
+  };
 
   const getErrorMessage = async (res: Response, fallback: string) => {
     try {
@@ -88,112 +153,32 @@ export default function UserDetailPage({
     }
   };
 
-  const loadData = async (includePermissionOverrides: boolean) => {
-    setIsLoading(true);
-    try {
-      const baseRequests = [
-        fetch(`/api/admin/users/${userId}`),
-        fetch('/api/admin/roles'),
-      ] as const;
-      const overrideRequests = includePermissionOverrides
-        ? [
-            fetch('/api/admin/permissions'),
-            fetch(`/api/admin/users/${userId}/permissions`),
-          ] as const
-        : [];
-
-      const [userRes, rolesRes, permsRes, overridesRes] = await Promise.all([
-        ...baseRequests,
-        ...overrideRequests,
-      ]);
-
-      if (userRes.ok) {
-        const userData: UserDetail = await userRes.json();
-        setUserDetail(userData);
-        setSelectedRoleId(userData.role_id);
-        setRolePermIds(new Set(userData.role_permission_ids));
-      } else {
-        toast('error', await getErrorMessage(userRes, 'Failed to load user'));
-      }
-
-      if (rolesRes.ok) {
-        const data = await rolesRes.json();
-        setRoles(data.data);
-      } else {
-        toast('error', await getErrorMessage(rolesRes, 'Failed to load roles'));
-      }
-
-      if (!includePermissionOverrides) {
-        setAllPermissions([]);
-        setUserOverrides(new Map());
-      } else if (permsRes?.ok) {
-        const data = await permsRes.json();
-        setAllPermissions(data.data);
-      } else if (permsRes) {
-        toast(
-          'error',
-          await getErrorMessage(permsRes, 'Failed to load permission definitions')
-        );
-      }
-
-      if (overridesRes?.ok) {
-        const data = await overridesRes.json();
-        const map = new Map<string, boolean>();
-        (data.data ?? []).forEach(
-          (o: { permission_id: string; granted: boolean }) => {
-            map.set(o.permission_id, o.granted);
-          }
-        );
-        setUserOverrides(map);
-      } else if (overridesRes) {
-        toast(
-          'error',
-          await getErrorMessage(overridesRes, 'Failed to load permission overrides')
-        );
-      }
-    } catch (err) {
-      console.error('Error loading user data:', err);
-      toast('error', 'Failed to load user data');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handleRoleChange = async (roleId: string) => {
+    if (dirty && !window.confirm('Discard unsaved overrides and change the role?')) return;
     setSaving(true);
-    const res = await fetch(`/api/admin/users/${userId}/role`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role_id: roleId }),
-    });
-
-    if (res.ok) {
-      setSelectedRoleId(roleId);
-      // Keep the badge in step with the selector.
-      setUserDetail((prev) =>
-        prev
-          ? { ...prev, role_id: roleId, role: roles.find((r) => r.id === roleId) ?? prev.role }
-          : prev
-      );
-      toast('success', 'Role updated');
-
-      const rpRes = await fetch(`/api/admin/roles/${roleId}/permissions`);
-      if (rpRes.ok) {
-        const data = await rpRes.json();
-        setRolePermIds(
-          new Set(data.data.map((p: { permission_id: string }) => p.permission_id))
-        );
+    try {
+      const res = await fetch(`/api/admin/users/${userId}/role`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role_id: roleId }),
+      });
+      if (!res.ok) {
+        toast('error', await getErrorMessage(res, 'Failed to update role'));
+        return;
       }
-    } else {
-      const err = await res.json();
-      toast('error', typeof err.error === 'string' ? err.error : 'Failed to update role');
+      toast('success', 'Role updated');
+      refreshEditor();
+    } catch {
+      toast('error', 'Could not confirm role change. Reloading user.');
+      refreshEditor();
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const toggleOverride = (permId: string) => {
-    if (!canManagePermissions) return;
-
+    if (!canManagePermissions || !revision || saving) return;
+    setDirty(true);
     const newOverrides = new Map(userOverrides);
     const fromRole = rolePermIds.has(permId);
     const current = newOverrides.get(permId);
@@ -207,10 +192,9 @@ export default function UserDetailPage({
   };
 
   const saveOverrides = async () => {
-    if (!canManagePermissions) {
-      toast('error', 'You do not have permission to manage user overrides');
-      return;
-    }
+    if (!canManagePermissions || !revision || !dirty || saving) return;
+    const clear = userOverrides.size === 0;
+    if (clear && !window.confirm('Clear all overrides? This restores all role permissions, including those previously denied.')) return;
 
     setSaving(true);
     try {
@@ -224,11 +208,15 @@ export default function UserDetailPage({
       const res = await fetch(`/api/admin/users/${userId}/permissions`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grants, revokes }),
+        body: JSON.stringify({ grants, revokes, revision, clear }),
       });
 
       if (res.ok) {
         toast('success', 'Permission overrides saved');
+        refreshEditor();
+      } else if (res.status === 409) {
+        toast('error', 'Permissions changed. Review the refreshed values before editing again.');
+        refreshEditor();
       } else {
         toast(
           'error',
@@ -245,24 +233,28 @@ export default function UserDetailPage({
 
   const handleDelete = async () => {
     setDeleting(true);
-    const res = await fetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
-    if (res.ok) {
-      toast('success', `${userDetail?.email} access has been removed`);
-      router.push('/users');
-    } else {
-      const err = await res.json();
-      toast('error', typeof err.error === 'string' ? err.error : 'Failed to remove user');
-      setDeleting(false);
+    try {
+      const res = await fetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
+      if (res.ok) {
+        toast('success', `${userDetail?.email} access has been removed`);
+        router.push('/users');
+        return;
+      }
+      toast('error', await getErrorMessage(res, 'Failed to remove user'));
+    } catch {
+      toast('error', 'Could not confirm removal. Reloading account status.');
     }
+    setDeleting(false);
+    setConfirmDelete(false);
+    refreshEditor();
   };
 
   const canDelete =
-    userDetail &&
+    (myRole?.hierarchy_level ?? 0) >= 80 && userDetail &&
     (userDetail.role?.hierarchy_level ?? 0) < (myRole?.hierarchy_level ?? 0);
 
-  // The API also requires level 80: a sub-80 user with a manage_users override
-  // must not be able to set (and so sign in with) someone else's password.
-  const canSetPassword = !!canDelete && (myRole?.hierarchy_level ?? 0) >= 80;
+  const pendingRemoval = userDetail?.status === 'removing';
+  const canSetPassword = canDelete && !pendingRemoval;
 
   const permsByApp = allPermissions.reduce(
     (acc, p) => {
@@ -277,6 +269,7 @@ export default function UserDetailPage({
   const currentRoleIsAboveMe =
     userDetail?.role && userDetail.role.hierarchy_level >= myLevel;
 
+  if (!authLoading && !canManageUsers) return null;
   if (authLoading || isLoading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
@@ -288,11 +281,12 @@ export default function UserDetailPage({
     );
   }
 
-  if (!userDetail) {
+  if (loadError || !userDetail) {
     return (
       <main>
         <div className="container mx-auto px-4 py-8">
-          <p className="text-slate-300">User not found.</p>
+          <p className="text-slate-300">Could not load complete user information. Editing is disabled.</p>
+          <button className="btn btn-secondary btn-sm mt-4" onClick={refreshEditor}>Retry</button>
         </div>
       </main>
     );
@@ -332,7 +326,7 @@ export default function UserDetailPage({
                 onClick={() => setConfirmDelete(true)}
                 className="btn btn-sm bg-red-600 text-white hover:bg-red-700"
               >
-                Remove User
+                {pendingRemoval ? 'Retry removal' : 'Remove User'}
               </button>
             )}
           </div>
@@ -342,20 +336,20 @@ export default function UserDetailPage({
         <div className="card p-6 mb-6">
           <h2 className="text-lg font-semibold text-slate-100 mb-3">Role</h2>
           <div className="flex items-center gap-4">
-            {currentRoleIsAboveMe ? (
+            {pendingRemoval || currentRoleIsAboveMe || myLevel < 80 ? (
               <div className="flex items-center gap-3">
                 <RoleBadge
                   roleName={userDetail.role?.name ?? null}
                   displayName={userDetail.role?.display_name ?? null}
                 />
                 <span className="text-xs text-slate-400">
-                  You cannot change a role at or above your level
+                  You cannot change this role
                 </span>
               </div>
             ) : (
               <>
                 <select
-                  value={selectedRoleId}
+                  value={userDetail.role_id}
                   onChange={(e) => handleRoleChange(e.target.value)}
                   disabled={saving}
                   className="input-base max-w-xs"
@@ -363,7 +357,7 @@ export default function UserDetailPage({
                   {/* Without this, a user with no role shows the first
                       assignable role as selected, and picking that role
                       fires no change. */}
-                  {selectedRoleId === '' && (
+                  {userDetail.role_id === '' && (
                     <option value="" disabled>
                       Choose a role…
                     </option>
@@ -383,7 +377,7 @@ export default function UserDetailPage({
           </div>
         </div>
 
-        {canManagePermissions ? (
+        {canManagePermissions && revision ? (
           /* Permission Matrix */
           <div className="card p-6">
             <div className="flex items-center justify-between mb-4">
@@ -393,7 +387,7 @@ export default function UserDetailPage({
                   Blue = from role. Green/Red = user-specific override.
                 </p>
               </div>
-              <button onClick={saveOverrides} disabled={saving} className="btn btn-primary btn-sm">
+              <button onClick={saveOverrides} disabled={saving || !dirty} className="btn btn-primary btn-sm">
                 {saving ? 'Saving...' : 'Save Overrides'}
               </button>
             </div>
@@ -432,6 +426,7 @@ export default function UserDetailPage({
                           <input
                             type="checkbox"
                             checked={effective}
+                            disabled={saving}
                             onChange={() => toggleOverride(p.id)}
                             className="h-4 w-4 rounded"
                           />
@@ -464,8 +459,9 @@ export default function UserDetailPage({
               Permission Overrides
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              You can manage this user&apos;s role, but viewing or editing user-specific
-              permission overrides requires Manage Permissions access.
+              {pendingRemoval
+                ? 'Access revoked. Retry removal to deactivate sign-in.'
+                : 'Overrides require Manage Permissions access and a user below your level.'}
             </p>
           </div>
         )}

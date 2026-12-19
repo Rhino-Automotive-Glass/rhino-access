@@ -37,7 +37,6 @@ export async function PUT(
 
     const hierarchyResult = await requireTargetUserBelowRequester(
       supabase,
-      user.id,
       userId,
       'change the role of'
     );

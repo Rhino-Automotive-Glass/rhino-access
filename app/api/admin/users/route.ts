@@ -21,10 +21,15 @@ export async function GET(request: NextRequest) {
 
     const activeUsers = (userData.users ?? []).filter((user) => !user.deleted_at);
 
-    // Get user_roles joined with roles table
-    const { data: rolesData, error: rolesError } = await supabase
-      .from('user_roles')
-      .select('user_id, role_id, assigned_at, roles(id, name, display_name, hierarchy_level)');
+    const [{ data: rolesData, error: rolesError }, pending] = await Promise.all([
+      supabase.from('user_roles')
+        .select('user_id, role_id, assigned_at, roles(id, name, display_name, hierarchy_level)'),
+      adminClient.rpc('pending_access_removals', { p_user_ids: activeUsers.map((user) => user.id) }),
+    ]);
+    if (pending.error || !Array.isArray(pending.data)) {
+      return NextResponse.json({ error: 'Could not check pending removals' }, { status: 500 });
+    }
+    const pendingIds = new Set(pending.data);
 
     if (rolesError) {
       return NextResponse.json({ error: rolesError.message }, { status: 400 });
@@ -49,14 +54,12 @@ export async function GET(request: NextRequest) {
         role_id: userRoleRow?.role_id ?? '',
         role_name: role?.name ?? null,
         role_display_name: role?.display_name ?? null,
-        // 0, like getUserHierarchyLevel, so the list's Remove button matches
-        // the server's hierarchy check.
         hierarchy_level: role?.hierarchy_level ?? 0,
         assigned_at: userRoleRow?.assigned_at || user.created_at,
         created_at: user.created_at,
         // An invitee has a role from invite time, so is_banned alone made
         // them look Active before they ever opened the invite link.
-        status: getUserStatus(user),
+        status: pendingIds.has(user.id) ? 'removing' : getUserStatus(user),
         invited_at: user.invited_at ?? null,
         last_sign_in_at: user.last_sign_in_at ?? null,
         is_banned: !!user.banned_until,

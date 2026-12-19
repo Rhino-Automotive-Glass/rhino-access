@@ -15,7 +15,8 @@
  *
  * Deactivation is any banned_until, matching the existing is_banned flag.
  */
-export type UserStatus = 'deactivated' | 'invited' | 'unconfirmed' | 'active';
+// A pending removal takes precedence over the Auth-derived status in admin responses.
+export type UserStatus = 'removing' | 'deactivated' | 'invited' | 'unconfirmed' | 'active';
 
 export interface UserStatusFields {
   banned_until?: string | null;

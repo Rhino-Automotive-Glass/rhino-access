@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useRole } from '@/app/contexts/RoleContext';
 import RoleBadge from '@/app/components/ui/RoleBadge';
@@ -54,37 +54,30 @@ export default function UsersPage() {
     }
   }, [authLoading, hasPermission, router]);
 
-  // Wait for the role context: loadData picks the default invite role by
-  // comparing against myRole.hierarchy_level, which is null until it resolves.
-  useEffect(() => {
-    if (authLoading || myLevel === null) return;
-    loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, myLevel]);
-
-  const loadData = async () => {
-    setIsLoading(true);
-    const [usersRes, rolesRes] = await Promise.all([
+  const loadData = useCallback(() => {
+    return Promise.all([
       fetch('/api/admin/users'),
       fetch('/api/admin/roles'),
-    ]);
-
-    if (usersRes.ok) {
-      const data = await usersRes.json();
-      setUsers(data.data);
-    }
-    if (rolesRes.ok) {
-      const data = await rolesRes.json();
-      setRoles(data.data);
-      const assignable = data.data.filter(
-        (r: RoleDef) => r.hierarchy_level < (myRole?.hierarchy_level ?? 0)
+    ]).then(async ([usersRes, rolesRes]) => {
+      if (!usersRes.ok || !rolesRes.ok) throw new Error();
+      const [usersData, rolesData] = await Promise.all([usersRes.json(), rolesRes.json()]);
+      setUsers(usersData.data);
+      setRoles(rolesData.data);
+      const assignable = rolesData.data.filter(
+        (r: RoleDef) => r.hierarchy_level < (myLevel ?? 0)
       );
-      if (assignable.length > 0 && !inviteRoleId) {
-        setInviteRoleId(assignable[assignable.length - 1].id);
+      if (assignable.length > 0) {
+        setInviteRoleId((id) => id || assignable[assignable.length - 1].id);
       }
-    }
-    setIsLoading(false);
-  };
+    }).catch(() => {
+      toast('error', 'Could not load the user directory.');
+    }).finally(() => setIsLoading(false));
+  }, [myLevel]);
+
+  useEffect(() => {
+    if (authLoading || !hasPermission('access', 'manage_users')) return;
+    void loadData();
+  }, [authLoading, hasPermission, loadData]);
 
   const handleInvite = async () => {
     if (!inviteEmail || !inviteRoleId) return;
@@ -98,6 +91,10 @@ export default function UsersPage() {
 
     if (res.ok) {
       toast('success', `Invitation sent to ${inviteEmail}`);
+      const result = await res.json();
+      if (result.auditRecorded === false) {
+        toast('error', 'Invitation sent, but audit logging failed. Contact an administrator.');
+      }
       setInviteOpen(false);
       setInviteEmail('');
       await loadData();
@@ -112,19 +109,21 @@ export default function UsersPage() {
     if (!deleteTarget) return;
     setDeleting(true);
 
-    const res = await fetch(`/api/admin/users/${deleteTarget.id}`, {
-      method: 'DELETE',
-    });
-
-    if (res.ok) {
-      toast('success', `${deleteTarget.email} access has been removed`);
+    try {
+      const res = await fetch(`/api/admin/users/${deleteTarget.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        toast('success', `${deleteTarget.email} access has been removed`);
+      } else {
+        const err = await res.json();
+        toast('error', typeof err.error === 'string' ? err.error : 'Failed to remove user');
+      }
+    } catch {
+      toast('error', 'Could not confirm removal. Check the account status before retrying.');
+    } finally {
       setDeleteTarget(null);
+      setDeleting(false);
       await loadData();
-    } else {
-      const err = await res.json();
-      toast('error', typeof err.error === 'string' ? err.error : 'Failed to remove user');
     }
-    setDeleting(false);
   };
 
   const filtered = users.filter(
@@ -154,12 +153,14 @@ export default function UsersPage() {
               {invitedCount > 0 && ` · ${invitedCount} invited`}
             </p>
           </div>
-          <button
-            onClick={() => setInviteOpen(true)}
-            className="btn btn-primary btn-md"
-          >
-            + Invite User
-          </button>
+          {(myLevel ?? 0) >= 80 && (
+            <button
+              onClick={() => setInviteOpen(true)}
+              className="btn btn-primary btn-md"
+            >
+              + Invite User
+            </button>
+          )}
         </div>
 
         <div className="card p-6">
@@ -228,12 +229,12 @@ export default function UsersPage() {
                           >
                             Edit
                           </button>
-                          {u.hierarchy_level < (myRole?.hierarchy_level ?? 0) && (
+                          {(myLevel ?? 0) >= 80 && u.hierarchy_level < (myLevel ?? 0) && (
                             <button
                               onClick={() => setDeleteTarget(u)}
                               className="btn btn-ghost btn-sm text-red-400"
                             >
-                              Remove
+                              {u.status === 'removing' ? 'Retry removal' : 'Remove'}
                             </button>
                           )}
                         </td>

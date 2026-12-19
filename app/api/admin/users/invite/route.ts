@@ -33,22 +33,18 @@ export async function POST(request: NextRequest) {
       .eq('id', role_id)
       .single();
 
-    if (roleError || !roleCheck) {
+    if (roleError || !roleCheck || !Number.isInteger(roleCheck.hierarchy_level)) {
       return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
     }
 
     // Check hierarchy: can't assign role at or above own level
-    const { data: myRole } = await supabase
-      .from('user_roles')
-      .select('roles(hierarchy_level)')
-      .eq('user_id', adminUser.id)
-      .single();
-
-    const rolesJoin = myRole?.roles as unknown as
-      | { hierarchy_level: number }
-      | null;
-    const myLevel = rolesJoin?.hierarchy_level ?? 0;
-
+    const { data: myLevel, error: levelError } = await supabase.rpc('current_user_hierarchy_level');
+    if (levelError || !Number.isInteger(myLevel)) {
+      return NextResponse.json({ error: 'Could not verify user hierarchy' }, { status: 500 });
+    }
+    if (myLevel < 80) {
+      return NextResponse.json({ error: 'Admin access required to assign roles' }, { status: 403 });
+    }
     if (roleCheck.hierarchy_level >= myLevel) {
       return NextResponse.json(
         { error: 'Cannot assign a role at or above your own level' },
@@ -72,67 +68,61 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    // Assign role immediately
-    if (data.user) {
-      const hierarchyResult = await requireTargetUserBelowRequester(
-        supabase,
-        adminUser.id,
-        data.user.id,
-        'change the role of'
+    if (!data.user) {
+      return NextResponse.json({ error: 'Could not confirm invitation' }, { status: 502 });
+    }
+    // Record the invitation even if the independent role assignment fails.
+    const { error: auditError } = await adminClient.rpc('record_access_auth_event', {
+      p_actor_id: adminUser.id,
+      p_target_id: data.user.id,
+      p_event: 'invite',
+      p_requested_role: role_id,
+    });
+    if (auditError) {
+      console.error('Invitation audit failed', { userId: data.user.id, code: auditError.code });
+    }
+
+    const hierarchyResult = await requireTargetUserBelowRequester(
+      supabase,
+      data.user.id,
+      'change the role of'
+    );
+    if (hierarchyResult instanceof NextResponse) return hierarchyResult;
+
+    const { error: roleAssignError } = await supabase
+      .from('user_roles')
+      .upsert(
+        {
+          user_id: data.user.id,
+          role_id,
+          assigned_by: adminUser.id,
+        },
+        { onConflict: 'user_id' }
       );
-      if (hierarchyResult instanceof NextResponse) return hierarchyResult;
 
-      const { error: roleAssignError } = await supabase
-        .from('user_roles')
-        .upsert(
-          {
-            user_id: data.user.id,
-            role_id,
-            assigned_by: adminUser.id,
-          },
-          { onConflict: 'user_id' }
-        );
-
-      // The invite email is already sent and the auth user exists. Production
-      // has no default-role trigger; a failed write leaves the user without a
-      // role, so surface it instead of reporting a successful invite.
-      if (roleAssignError) {
-        console.error('Invite succeeded but role assignment failed', {
-          userId: data.user.id,
-          roleId: role_id,
-          error: roleAssignError.message,
-        });
-        return NextResponse.json(
-          {
-            error:
-              'Invitation was sent, but the requested role could not be assigned. The user has no role — set their role from the user detail page.',
-            user_id: data.user.id,
-          },
-          { status: 500 }
-        );
-      }
-
-      // The role trigger records the role row, but not who was invited or at
-      // what address. Best effort: a failed audit write must not fail an invite
-      // that already succeeded, so log it and carry on.
-      const { error: auditError } = await supabase.rpc('log_audit_event', {
-        p_action: 'invite',
-        p_resource_type: 'user',
-        p_resource_id: data.user.id,
-        p_new_data: { email, role_id, invited_by: adminUser.id },
+    // The invite email is already sent and the auth user exists. Production
+    // has no default-role trigger; a failed write leaves the user without a
+    // role, so surface it instead of reporting a successful invite.
+    if (roleAssignError) {
+      console.error('Invite succeeded but role assignment failed', {
+        userId: data.user.id,
+        roleId: role_id,
+        error: roleAssignError.message,
       });
-
-      if (auditError) {
-        console.error('Invite succeeded but audit logging failed', {
-          userId: data.user.id,
-          error: auditError.message,
-        });
-      }
+      return NextResponse.json(
+        {
+          error:
+            'Invitation was sent, but the requested role could not be assigned. The user has no role — set their role from the user detail page.',
+          user_id: data.user.id,
+        },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({
       success: true,
-      user_id: data.user?.id,
+      user_id: data.user.id,
+      auditRecorded: !auditError,
     });
   } catch (error) {
     console.error('Invite error:', error);
