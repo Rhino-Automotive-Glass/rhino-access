@@ -59,7 +59,7 @@ async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
 }
 
 function UserEditor({ userId }: { userId: string }) {
-  const { hasPermission, role: myRole, apps, isLoading: authLoading } = useRole();
+  const { user: currentUser, hasPermission, role: myRole, apps, isLoading: authLoading } = useRole();
   const router = useRouter();
 
   const [userDetail, setUserDetail] = useState<UserDetail | null>(null);
@@ -336,7 +336,9 @@ function UserEditor({ userId }: { userId: string }) {
         <div className="card p-6 mb-6">
           <h2 className="text-lg font-semibold text-slate-100 mb-3">Role</h2>
           <div className="flex items-center gap-4">
-            {pendingRemoval || currentRoleIsAboveMe || myLevel < 80 ? (
+            {myLevel < 80 && currentUser?.id !== userId && !revision ? (
+              <span className="text-sm text-slate-400">Role information is restricted.</span>
+            ) : pendingRemoval || currentRoleIsAboveMe || myLevel < 80 ? (
               <div className="flex items-center gap-3">
                 <RoleBadge
                   roleName={userDetail.role?.name ?? null}

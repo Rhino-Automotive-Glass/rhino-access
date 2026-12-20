@@ -1,3 +1,6 @@
+## Rhino Access database
+
+See [database setup and upgrade instructions](supabase/bootstrap/README.md). Run `npm run test:db` for an isolated migration replay and permission checks.
 
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 

@@ -19,6 +19,13 @@ DECLARE
   other uuid;
 BEGIN
   ASSERT public.current_user_hierarchy_level() = 80;
+  ASSERT EXISTS (SELECT FROM roles);
+  ASSERT EXISTS (SELECT FROM permissions);
+  ASSERT EXISTS (SELECT FROM connected_apps);
+  ASSERT EXISTS (SELECT FROM role_permissions);
+  ASSERT EXISTS (SELECT FROM user_roles WHERE user_id = target);
+  ASSERT has_table_privilege('authenticated','user_roles','INSERT');
+  ASSERT NOT has_table_privilege('authenticated','user_roles','DELETE,TRUNCATE');
   ASSERT public.access_target_levels(target)->>'targetLevel' = '10';
   ASSERT public.access_target_levels('00000000-0000-4000-8000-000000000006')->>'targetLevel' = '0';
   FOREACH other IN ARRAY ARRAY['00000000-0000-4000-8000-000000000001'::uuid,

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import nextHeaders from 'next/headers';
 import { NextRequest } from 'next/server';
+import { GET as listUsers } from '@/app/api/admin/users/route';
+import { POST as invite } from '@/app/api/admin/users/invite/route';
+import { directoryPage } from '@/app/lib/users/directory';
 import { PUT as password } from '@/app/api/admin/users/[userId]/password/route';
 import { DELETE as remove } from '@/app/api/admin/users/[userId]/route';
 import { GET as readOverrides, PUT as overrides } from '@/app/api/admin/users/[userId]/permissions/route';
@@ -39,11 +42,11 @@ function fixture(t: TestContext, responses: Record<string, unknown>) {
     const key = (options.method ?? 'GET') + ' ' + path;
     calls.push(key);
     if (path === '/auth/v1/user') return Response.json({ id: actor });
-    if (path === '/rest/v1/rpc/current_user_hierarchy_level') return Response.json(80);
+    if (path === '/rest/v1/rpc/current_user_hierarchy_level' && !(key in responses)) return Response.json(80);
     if (path === '/rest/v1/rpc/user_has_permission') return Response.json(true);
     const value = responses[key];
     if (value === undefined) return Response.json({ code: 'timeout' }, { status: 500 });
-    if (typeof value === 'function') return value(options);
+    if (typeof value === 'function') return value(options, new URL(url));
     return Response.json(value);
   });
   return calls;
@@ -145,4 +148,121 @@ test('failed audit after Auth change is visible without requesting another passw
   const res = await password(request(), { params });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { success: true, auditRecorded: false });
+});
+
+const roleId = '20000000-0000-4000-8000-000000000001';
+const inviteBody = { email: 'new@example.test', role_id: roleId };
+const sendInvite = 'POST /auth/v1/invite';
+const assignRole = 'POST /rest/v1/user_roles';
+
+for (const [label, level, target, status] of [
+  ['delegated manager', 60, 10, 403],
+  ['peer role', 80, 80, 403],
+  ['failed hierarchy check', undefined, 10, 500],
+] as const) {
+  test(label + ' stops invite before email delivery', async (t) => {
+    const calls = fixture(t, {
+      'GET /rest/v1/roles': { id: roleId, hierarchy_level: target },
+      'POST /rest/v1/rpc/current_user_hierarchy_level': level,
+    });
+    assert.equal((await invite(request(inviteBody))).status, status);
+    assert.ok(!calls.includes(sendInvite) && !calls.includes(assignRole));
+  });
+}
+
+for (const success of [false, true]) {
+  test('delivered invitation reports role assignment success = ' + success, async (t) => {
+    const calls = fixture(t, {
+      'GET /rest/v1/roles': { id: roleId, hierarchy_level: 10 },
+      [sendInvite]: { id: userId },
+      'POST /rest/v1/rpc/record_access_auth_event': null,
+      [levels]: { requesterLevel: 80, pendingRemoval: false, targetLevel: 0 },
+      [assignRole]: success ? null : undefined,
+    });
+    const response = await invite(request(inviteBody));
+    assert.equal(response.status, success ? 200 : 502);
+    const payload = await response.json();
+    assert.equal(payload.user_id, userId);
+    assert.equal(success ? payload.success : payload.invitationSent, true);
+    assert.equal(calls.filter(key => key === sendInvite).length, 1);
+    assert.ok(calls.includes(assignRole));
+  });
+}
+
+const listAuth = 'GET /auth/v1/admin/users';
+const readRoles = 'GET /rest/v1/user_roles';
+const pending = 'POST /rest/v1/rpc/pending_access_removals';
+const firstPage = Array.from({ length: 100 }, (_, i) => ({
+  id: '30000000-0000-4000-8000-' + String(i).padStart(12, '0'),
+  email: i + '@example.test', deleted_at: i === 0 ? '2026-01-01' : null,
+}));
+
+test('directory includes page two, joins bounded roles and searches all active accounts', async (t) => {
+  const pages: string[] = [];
+  const filters: string[] = [];
+  fixture(t, {
+    [listAuth]: (_: RequestInit, url: URL) => {
+      assert.equal(url.searchParams.get('per_page'), '100');
+      const page = url.searchParams.get('page')!;
+      pages.push(page);
+      if (page === '1') {
+        return Response.json({ users: firstPage }, {
+          headers: { 'x-total-count': '101', link: '<https://example.test?page=2>; rel="next"' },
+        });
+      }
+      return Response.json({ users: [{ id: userId, email: 'unique@example.test' }] });
+    },
+    [readRoles]: (_: RequestInit, url: URL) => {
+      const filter = url.searchParams.get('user_id')!;
+      filters.push(filter);
+      return Response.json(filter.includes(userId) ? [{
+        user_id: userId, role_id: roleId,
+        roles: { name: 'editor', display_name: 'Editor', hierarchy_level: 60 },
+      }] : []);
+    },
+    [pending]: (options: RequestInit) => {
+      const ids = JSON.parse(String(options.body)).p_user_ids;
+      return Response.json(ids.includes(userId) ? [userId] : []);
+    },
+  });
+  const response = await listUsers(request());
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.deepEqual(pages, ['1', '2']);
+  assert.equal(filters.length, 2);
+  assert.ok(!filters[0].includes(firstPage[0].id) && !filters[0].includes(userId));
+  assert.equal(filters[1], 'in.(' + userId + ')');
+  assert.equal(data.length, 100);
+  assert.equal(data.at(-1).status, 'removing');
+  assert.equal(data.at(-1).role_id, roleId);
+  assert.equal(directoryPage(data, '', 2).rows.at(-1)?.email, 'unique@example.test');
+  assert.equal(directoryPage(data, ' UNIQUE ', 1).total, 1);
+  assert.equal(directoryPage(data, 'Editor', 2).rows[0].email, 'unique@example.test');
+  assert.equal(directoryPage(data, 'no role', 1).total, 99);
+});
+
+test('failed later Auth page never returns a partial directory', async (t) => {
+  fixture(t, {
+    [listAuth]: (_: RequestInit, url: URL) => url.searchParams.get('page') === '1'
+      ? Response.json({ users: firstPage }) : Response.json({}, { status: 400 }),
+    [readRoles]: [], [pending]: [],
+  });
+  const response = await listUsers(request());
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).data, undefined);
+});
+
+test('hidden assignments do not match a search for accounts with no role', () => {
+  const users = [{ email: 'hidden@example.test', role_display_name: null, roleHidden: true }];
+  assert.equal(directoryPage(users, 'No role', 1).total, 0);
+  assert.equal(directoryPage(users, 'hidden@', 1).total, 1);
+});
+
+test('a truncated role query fails instead of disguising assigned users as roleless', async (t) => {
+  fixture(t, {
+    [listAuth]: { users: [{ id: userId, email: 'person@example.test' }] },
+    [readRoles]: () => Response.json([], { headers: { 'content-range': '*/1' } }),
+    [pending]: [],
+  });
+  assert.equal((await listUsers(request())).status, 502);
 });

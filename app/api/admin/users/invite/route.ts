@@ -7,12 +7,23 @@ import { createAdminClient } from '@/app/lib/supabase/admin';
 import { getInviteRedirectUrl } from '@/app/lib/auth/siteUrl';
 import { inviteUserSchema } from '@/app/lib/validations/schemas';
 
+// Auth delivers the email before the separate role write. The client should
+// look up the invited account instead of sending another invitation.
+function partialInvite(userId: string) {
+  return NextResponse.json({
+    invitationSent: true,
+    user_id: userId,
+    error: 'Invitation sent. Check the user’s role in the directory before assigning it again.',
+  }, { status: 502 });
+}
+
 export async function POST(request: NextRequest) {
   const authResult = await requirePermission(request, 'access', 'manage_users');
   if (authResult instanceof NextResponse) return authResult;
 
+  let invitedUserId: string | undefined;
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
 
     const parsed = inviteUserSchema.safeParse(body);
     if (!parsed.success) {
@@ -24,7 +35,6 @@ export async function POST(request: NextRequest) {
 
     const { email, role_id } = parsed.data;
     const { user: adminUser, supabase } = authResult;
-    const adminClient = createAdminClient();
 
     // Verify the role exists
     const { data: roleCheck, error: roleError } = await supabase
@@ -59,6 +69,7 @@ export async function POST(request: NextRequest) {
     // their first password, then to its home, signed in there. The URL must be
     // in the project's Auth "Redirect URLs" allowlist; an unlisted one is
     // replaced by the Site URL. See getInviteRedirectUrl().
+    const adminClient = createAdminClient();
     const { data, error } = await adminClient.auth.admin.inviteUserByEmail(
       email,
       { redirectTo: getInviteRedirectUrl() }
@@ -71,6 +82,7 @@ export async function POST(request: NextRequest) {
     if (!data.user) {
       return NextResponse.json({ error: 'Could not confirm invitation' }, { status: 502 });
     }
+    invitedUserId = data.user.id;
     // Record the invitation even if the independent role assignment fails.
     const { error: auditError } = await adminClient.rpc('record_access_auth_event', {
       p_actor_id: adminUser.id,
@@ -87,7 +99,7 @@ export async function POST(request: NextRequest) {
       data.user.id,
       'change the role of'
     );
-    if (hierarchyResult instanceof NextResponse) return hierarchyResult;
+    if (hierarchyResult instanceof NextResponse) return partialInvite(invitedUserId);
 
     const { error: roleAssignError } = await supabase
       .from('user_roles')
@@ -100,23 +112,13 @@ export async function POST(request: NextRequest) {
         { onConflict: 'user_id' }
       );
 
-    // The invite email is already sent and the auth user exists. Production
-    // has no default-role trigger; a failed write leaves the user without a
-    // role, so surface it instead of reporting a successful invite.
     if (roleAssignError) {
       console.error('Invite succeeded but role assignment failed', {
         userId: data.user.id,
         roleId: role_id,
         error: roleAssignError.message,
       });
-      return NextResponse.json(
-        {
-          error:
-            'Invitation was sent, but the requested role could not be assigned. The user has no role — set their role from the user detail page.',
-          user_id: data.user.id,
-        },
-        { status: 500 }
-      );
+      return partialInvite(invitedUserId);
     }
 
     return NextResponse.json({
@@ -126,6 +128,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error('Invite error:', error);
+    if (invitedUserId) return partialInvite(invitedUserId);
     return NextResponse.json(
       { error: 'Failed to invite user' },
       { status: 500 }
