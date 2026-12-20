@@ -38,8 +38,9 @@ BEGIN
   END LOOP;
   ASSERT NOT has_table_privilege('authenticated','user_permissions','INSERT,UPDATE,DELETE');
   ASSERT NOT has_table_privilege('authenticated','audit_logs','INSERT,UPDATE,DELETE');
-  ASSERT NOT has_function_privilege('authenticated',
-    'public.log_audit_event(text,text,uuid,jsonb,jsonb)', 'EXECUTE');
+  -- New installations have no log_audit_event at all; NULL (absent) passes.
+  ASSERT has_function_privilege('authenticated',
+    to_regprocedure('public.log_audit_event(text,text,uuid,jsonb,jsonb)'), 'EXECUTE') IS NOT TRUE;
   ASSERT NOT has_function_privilege('authenticated',
     'public.record_access_auth_event(uuid,uuid,text,uuid,boolean)', 'EXECUTE');
   ASSERT to_regprocedure('public.replace_user_permission_overrides(uuid,uuid[],uuid[])') IS NULL;

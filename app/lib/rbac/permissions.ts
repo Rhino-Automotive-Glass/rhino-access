@@ -56,6 +56,11 @@ export function formatAppName(appKey: string) {
     .join(' ');
 }
 
+/**
+ * Display metadata for an app that has permissions but no connected_apps row
+ * (or whose row could not be read). It is never active: only a registered,
+ * activated app appears in the launcher.
+ */
 export function getFallbackAppMetadata(appKey: string): ConnectedApp {
   const color = FALLBACK_COLORS[hashString(appKey) % FALLBACK_COLORS.length];
 
@@ -66,7 +71,7 @@ export function getFallbackAppMetadata(appKey: string): ConnectedApp {
     url: null,
     color,
     sort_order: 999,
-    is_active: true,
+    is_active: false,
   };
 }
 

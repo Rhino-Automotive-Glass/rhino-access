@@ -22,10 +22,12 @@ export interface LauncherApp {
 }
 
 /**
- * The apps a user sees on the home page: every app they hold at least one
- * permission in, except Rhino Access itself. Keeps the order of `apps`
- * (connected_apps.sort_order, as /api/me/permissions returns it), which also
- * carries fallback entries for permission apps missing from connected_apps.
+ * The apps a user sees on the home page: every active app (connected_apps.
+ * is_active) they hold at least one permission in, except Rhino Access itself.
+ * Keeps the order of `apps` (connected_apps.sort_order, as /api/me/permissions
+ * returns it). Inactive apps and fallback entries for permission apps missing
+ * from connected_apps never appear: activation is the installation's choice,
+ * and holding a permission does not re-enable an app.
  */
 export function getLauncherApps(
   apps: ConnectedApp[],
@@ -40,7 +42,7 @@ export function getLauncherApps(
   }
 
   return apps
-    .filter((app) => actionsByApp.has(app.key))
+    .filter((app) => app.is_active && actionsByApp.has(app.key))
     .map((app) => ({
       app,
       actions: [...(actionsByApp.get(app.key) ?? [])].sort(sortActions),

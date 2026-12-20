@@ -8,7 +8,18 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --import tsx --test tests/*.test.ts",
-    "test:db": "bash tests/database.sh"
+    "test:db": "bash tests/database.sh",
+    "test:security": "bash scripts/db/access-db.sh security",
+    "test:integration": "bash scripts/db/access-db.sh integration",
+    "db:start": "bash scripts/db/access-db.sh start",
+    "db:stop": "bash scripts/db/access-db.sh stop",
+    "db:status": "bash scripts/db/access-db.sh status",
+    "db:provision": "bash scripts/db/access-db.sh provision",
+    "db:register": "bash scripts/db/access-db.sh register",
+    "db:seed:test": "bash scripts/db/access-db.sh seed-test",
+    "db:first-admin": "bash scripts/db/access-db.sh first-admin",
+    "db:verify": "bash scripts/db/access-db.sh verify",
+    "db:rebuild": "bash scripts/db/access-db.sh rebuild"
   },
   "dependencies": {
     "@rhino-automotive-glass/auth-ui": "^0.9.2",

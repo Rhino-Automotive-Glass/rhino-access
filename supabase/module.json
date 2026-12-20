@@ -1,0 +1,51 @@
+{
+  "$comment": "Access database module manifest. Read by scripts/db/access-db.sh and scripts/db/emit-install.sh, and intended for the Phase 1C platform provisioner. See docs/platform/module-registration.md.",
+  "module": "access",
+  "schemaVersion": 1,
+  "baseline": {
+    "file": "baseline/access.sql",
+    "cutoff": "20261220002000",
+    "equivalentTo": "supabase/migrations/* up to and including 20261220002000, without other applications' objects"
+  },
+  "migrations": {
+    "directory": "migrations",
+    "applyAfterCutoff": true,
+    "fileConvention": "<version>_<name>.sql; one transaction: first statement BEGIN;, last statement COMMIT;"
+  },
+  "requires": {
+    "postgres": ">=15",
+    "supabaseAuth": ["auth.users", "auth.uid()", "auth.role()"],
+    "databaseRoles": ["anon", "authenticated", "service_role"],
+    "extensions": []
+  },
+  "provides": {
+    "schemas": ["public", "private"],
+    "tables": [
+      "public.roles", "public.permissions", "public.role_permissions", "public.user_roles",
+      "public.user_permissions", "public.connected_apps", "public.audit_logs",
+      "private.pending_user_removals"
+    ],
+    "authorizationContract": [
+      "public.user_has_permission(text, text, text)",
+      "public.get_my_permissions()",
+      "public.get_user_permissions(uuid)",
+      "public.current_user_hierarchy_level()",
+      "public.user_hierarchy_level(uuid)"
+    ],
+    "registrationApi": [
+      "private.access_register_app(text, text, text, text, integer)",
+      "private.access_update_app(text, text, text, text, integer)",
+      "private.access_set_app_url(text, text)",
+      "private.access_set_app_active(text, boolean)",
+      "private.access_register_permission(text, text, text, text, text, text[])",
+      "private.access_grant_role_permissions(text, text, text, text[])"
+    ],
+    "provisioning": [
+      "private.access_bootstrap_first_administrator(text, uuid)"
+    ]
+  },
+  "registrationApiSince": "20261221000000",
+  "profiles": {
+    "rhino": "registrations/rhino.sql"
+  }
+}
