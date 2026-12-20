@@ -17,8 +17,10 @@ Rhino Access is the centralized User & Permission Management hub for the Rhino a
 - `npm run build` — Production build
 - `npm start` — Start production server
 - `npm run lint` — Run ESLint
+- `npm test`, `npm run test:db`, `npm run test:integration`, `npm run test:security` — see CLAUDE.md
+- `npm run db:*` — disposable local Access installations (`scripts/db/access-db.sh`); see `docs/platform/standalone-provisioning.md`
 
-No test framework is configured.
+Standalone installation docs: `docs/platform/`. Phase 1A verification: `PHASE-1A-VERIFICATION.md`.
 
 ## Environment Variables
 
