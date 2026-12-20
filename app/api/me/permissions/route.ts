@@ -23,18 +23,26 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const { data: appRows } = await supabase
+  // Every registered app, active or not: inactive ones still name the user's
+  // permissions. Only connected_apps.is_active puts an app in the launcher.
+  const { data: appRows, error: appsError } = await supabase
     .from('connected_apps')
     .select('key, display_name, description, url, color, sort_order, is_active')
-    .eq('is_active', true)
     .order('sort_order')
     .order('display_name');
 
+  if (appsError) {
+    // Without the registry no app is known to be enabled: the fallbacks
+    // below are all inactive, so the launcher shows no app cards.
+    console.error('connected_apps read failed:', appsError.message);
+  }
+
   const appMap = new Map<string, ConnectedApp>();
-  for (const app of (appRows ?? []) as ConnectedApp[]) {
+  for (const app of (appsError ? [] : appRows ?? []) as ConnectedApp[]) {
     appMap.set(app.key, app);
   }
 
+  // Apps with permissions but no registry row get display metadata only.
   for (const permission of (perms ?? []) as Permission[]) {
     if (!appMap.has(permission.app)) {
       appMap.set(permission.app, getFallbackAppMetadata(permission.app));
