@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# disposable local Access environments (scripts/db/access-db.sh): keys, secrets, status
+/.supabase-local/
