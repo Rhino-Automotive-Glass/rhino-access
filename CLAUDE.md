@@ -26,7 +26,7 @@ Rhino Access is the centralized User & Permission Management hub for the Rhino a
 - `npm start` — Start production server
 - `npm run lint` — Run ESLint
 - `npm test` — Route unit tests (`tests/*.test.ts`, `node:test` through `tsx`, Supabase mocked)
-- `npm run test:db` — Database suite (`tests/database.sh`): replays every migration plus `tests/legacy.sql` and `tests/access.sql` in a throwaway, network-isolated Docker Postgres. Needs Docker; never touches the shared project
+- `npm run test:db` — Database suite (`tests/database.sh`), run in a throwaway, network-isolated Docker Postgres. It replays the migrations twice through `supabase/bootstrap/replay.sh`: once without default table grants and once with the old broad default grants. It also runs `tests/access.sql` and checks the duplicate-permission merge (`tests/duplicate-permissions.sql`, `tests/permission-keys.sql`). Needs Docker; never touches the shared project. `tests/legacy.sql` is only a stand-in for Auth: never load it into Supabase
 
 ## Environment Variables
 
@@ -121,6 +121,7 @@ Permissions are fine-grained, per-app actions stored in the `permissions` table 
 - `app` — which app (`access`, `origin`, `code`, `stock`)
 - `action` — what operation (`view`, `create`, `edit`, `delete`, `approve`, `manage_users`, etc.)
 - `resource` — optional sub-resource (`origin_sheets`, `product_codes`, `inventory`)
+- Unscoped permissions (`resource IS NULL`) are unique per `(app, action)` through the partial index `permissions_unscoped_key`. The three-column constraint never caught them, because `NULL`s never compare equal
 
 Current permissions seeded by the migration:
 
@@ -284,6 +285,8 @@ Still not captured: `ip_address` and `user_agent` exist on `audit_logs` and are 
 **Applying a migration:** open the SQL editor for the project, paste the whole file, run it. Each file wraps itself in `BEGIN`/`COMMIT`, so it fully applies or fully rolls back. Equivalent from the CLI: `supabase db query --remote -f <file>`. It runs the file directly and, unlike `db push`, records nothing in `schema_migrations`. Use `supabase db query --remote --read-only "<sql>"` to inspect production before and after.
 
 - `20261219200122_harden_access_mutations.sql` — applied to production on 2026-12-19. It must ship together with the matching Rhino Access build: the build needs its RPCs, and older builds lose direct override and audit writes once it is applied. Runbook: `supabase/diagnostics/access-mutation-rollout.md`. It is not idempotent (bare `CREATE TABLE`/`FUNCTION`/`TRIGGER`), so never re-run it. `npm run test:db` replays it after the numbered files.
+- `20261220002000_reconcile_permission_keys_and_access_grants.sql` — applied to production on 2026-12-19. Production had no duplicate groups, so in practice it only added `permissions_unscoped_key`; the `GRANT`s were already in place. Elsewhere it merges duplicate unscoped permissions into the oldest row, combines their role grants and keeps the winning override, with a deny winning any conflict. It aborts if any other table references `permissions`. Not idempotent (bare `CREATE UNIQUE INDEX`).
+- `supabase/bootstrap/` (`replay.sh`, `before_001.sql`, `before_013.sql`, `README.md`) builds a **disposable** Access database from scratch. Never run it against the shared project. Its README holds the duplicate-review query to run before applying the permission migration to an existing database.
 
 - `supabase/migrations/001_expand_rbac.sql` — Full migration file. Run in Supabase SQL editor.
 - The migration handles: creating new tables, seeding roles/permissions/role_permissions, migrating `user_roles` from varchar `role` to FK `role_id`, dropping and recreating dependent RLS policies on `audit_logs` and `product_codes`, adding RPC functions, triggers, and RLS policies.

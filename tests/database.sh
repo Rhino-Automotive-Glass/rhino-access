@@ -4,19 +4,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 {
   cat tests/legacy.sql
-  for file in supabase/migrations/*.sql; do
-    if [[ "$file" == */013_* ]]; then
-      cat <<'SQL'
-CREATE POLICY "Allow public read access" ON product_codes FOR SELECT USING (true);
-CREATE POLICY "Editors can create product codes" ON product_codes FOR INSERT TO authenticated
-  WITH CHECK ((SELECT current_user_hierarchy_level()) >= 60);
-CREATE POLICY "System can insert audit logs" ON audit_logs FOR INSERT TO authenticated
-  WITH CHECK (user_id = auth.uid());
+  echo 'CREATE DATABASE legacy_defaults TEMPLATE postgres;'
+  echo "\echo 'Fresh database without default table grants'"
+  bash supabase/bootstrap/replay.sh
+  cat tests/access.sql
+  cat tests/duplicate-permissions.sql
+  cat supabase/migrations/20261220002000_reconcile_permission_keys_and_access_grants.sql
+  cat tests/permission-keys.sql
+
+  # Older projects gave clients broad access. Exercise the revocations too.
+  cat <<'SQL'
+\connect legacy_defaults
+\echo 'Legacy default grants'
+SET client_min_messages = warning;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO authenticated, anon, service_role;
 SQL
-    fi
-    cat "$file"
-    echo
-  done
+  bash supabase/bootstrap/replay.sh
   cat tests/access.sql
 } | docker run --rm -i --network none --user postgres --entrypoint bash \
   public.ecr.aws/supabase/postgres:17.6.1.156 -ec '

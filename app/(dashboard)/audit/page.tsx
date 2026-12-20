@@ -1,140 +1,62 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useEffect, useReducer } from 'react';
 import { useRouter } from 'next/navigation';
 import { useRole } from '@/app/contexts/RoleContext';
-import { toast } from '@/app/components/ui/Toast';
+import { auditSearch, startSearch } from '@/app/lib/audit/search';
 
 const PAGE_SIZE = 50;
-
-// Mirrors the audit_logs columns written by log_role_change() in migration 001.
-// These are nullable in the table, so the filter below must not assume strings.
-interface AuditEntry {
-  id: string;
-  action: string;
-  resource_type: string;
-  resource_id: string | null;
-  old_data: Record<string, unknown> | null;
-  new_data: Record<string, unknown> | null;
-  user_id: string | null;
-  user_email: string | null;
-  server_recorded: boolean;
-  created_at: string;
-}
 
 export default function AuditPage() {
   const { hasPermission, isLoading: authLoading } = useRole();
   const router = useRouter();
-  const [logs, setLogs] = useState<AuditEntry[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [filter, setFilter] = useState('');
-  const [total, setTotal] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-
-  // Guards against a slow response for an earlier search overwriting a newer
-  // one — typing "user_role" fires several requests that can land out of order.
-  const requestRef = useRef(0);
+  const [state, dispatch] = useReducer(auditSearch, '', startSearch);
+  const { filter, data: logs, total, hasMore, request, error } = state;
+  const canView = hasPermission('access', 'view_audit_logs');
+  const isLoading = request?.offset === 0;
+  const isLoadingMore = !!request?.offset;
+  const refresh = () => dispatch({ type: 'refresh' });
 
   useEffect(() => {
-    if (!authLoading && !hasPermission('access', 'view_audit_logs')) {
-      router.push('/');
-    }
-  }, [authLoading, hasPermission, router]);
+    if (!authLoading && !canView) router.push('/');
+  }, [authLoading, canView, router]);
 
-  const fetchPage = useCallback(
-    async (query: string, offset: number) => {
-      const requestId = ++requestRef.current;
-      const params = new URLSearchParams({
-        limit: String(PAGE_SIZE),
-        offset: String(offset),
-      });
-      if (query) params.set('q', query);
-
-      const res = await fetch(`/api/admin/audit?${params}`, {
-        cache: 'no-store',
-      });
-
-      // A stale response must not clobber newer state.
-      if (requestId !== requestRef.current) return null;
-
-      if (!res.ok) {
-        const payload = await res.json().catch(() => null);
-        throw new Error(
-          typeof payload?.error === 'string'
-            ? payload.error
-            : 'Failed to load audit log'
-        );
-      }
-
-      return (await res.json()) as {
-        data: AuditEntry[];
-        total: number;
-        hasMore: boolean;
-      };
-    },
-    []
-  );
-
-  // Search runs in the database, so it covers the whole history rather than the
-  // page already loaded. Debounced to avoid a request per keystroke.
   useEffect(() => {
-    if (authLoading || !hasPermission('access', 'view_audit_logs')) return;
-
-    let cancelled = false;
+    if (authLoading || !canView || !request) return;
+    const controller = new AbortController();
     const handle = setTimeout(async () => {
-      setIsLoading(true);
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE), offset: String(request.offset),
+      });
+      if (filter.trim()) params.set('q', filter.trim());
       try {
-        const page = await fetchPage(filter.trim(), 0);
-        if (!page || cancelled) return;
-        setLogs(page.data);
-        setTotal(page.total);
-        setHasMore(page.hasMore);
-      } catch (err) {
-        console.error('Error loading audit logs:', err);
-        if (!cancelled) toast('error', (err as Error).message);
-      } finally {
-        if (!cancelled) setIsLoading(false);
+        const res = await fetch(`/api/admin/audit?${params}`, {
+          cache: 'no-store', signal: controller.signal,
+        });
+        const page = await res.json();
+        if (!res.ok || !Array.isArray(page?.data) ||
+            !Number.isInteger(page.total) || typeof page.hasMore !== 'boolean') {
+          throw new Error('Invalid audit response');
+        }
+        if (!controller.signal.aborted) {
+          const { data, total, hasMore } = page;
+          dispatch({ type: 'success', request, page: { data, total, hasMore } });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          dispatch({
+            type: 'failure', request,
+            message: request.offset ? 'Could not load more entries.' : 'Could not load the audit log.',
+          });
+        }
       }
-    }, 300);
+    }, request.debounce ? 300 : 0);
 
     return () => {
-      cancelled = true;
       clearTimeout(handle);
+      controller.abort();
     };
-  }, [filter, authLoading, hasPermission, fetchPage]);
-
-  const loadMore = async () => {
-    setIsLoadingMore(true);
-    try {
-      const page = await fetchPage(filter.trim(), logs.length);
-      if (!page) return;
-      setLogs((prev) => [...prev, ...page.data]);
-      setTotal(page.total);
-      setHasMore(page.hasMore);
-    } catch (err) {
-      console.error('Error loading more audit logs:', err);
-      toast('error', (err as Error).message);
-    } finally {
-      setIsLoadingMore(false);
-    }
-  };
-
-  const refresh = () => {
-    // Re-triggers the search effect without changing the query.
-    setFilter((f) => f);
-    setLogs([]);
-    setIsLoading(true);
-    fetchPage(filter.trim(), 0)
-      .then((page) => {
-        if (!page) return;
-        setLogs(page.data);
-        setTotal(page.total);
-        setHasMore(page.hasMore);
-      })
-      .catch((err) => toast('error', (err as Error).message))
-      .finally(() => setIsLoading(false));
-  };
+  }, [authLoading, canView, filter, request]);
 
   const actionColors: Record<string, string> = {
     create: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/30',
@@ -144,7 +66,7 @@ export default function AuditPage() {
     password_set: 'bg-amber-500/15 text-amber-300 ring-1 ring-inset ring-amber-500/30',
   };
 
-  if (authLoading || !hasPermission('access', 'view_audit_logs')) return null;
+  if (authLoading || !canView) return null;
 
   return (
     <main>
@@ -165,10 +87,11 @@ export default function AuditPage() {
               type="text"
               placeholder="Search by action, resource type, ID, or user..."
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              aria-label="Search audit log"
+              onChange={(e) => dispatch({ type: 'search', filter: e.target.value })}
               className="input-base max-w-sm"
             />
-            {!isLoading && (
+            {!isLoading && (!error || logs.length > 0) && (
               <p className="text-xs text-slate-400 mt-2">
                 {total === 0
                   ? 'No matching entries'
@@ -182,6 +105,11 @@ export default function AuditPage() {
           {isLoading ? (
             <div className="flex justify-center py-12">
               <div className="animate-spin rounded-full h-8 w-8 border-2 border-white/10 border-t-blue-500" />
+            </div>
+          ) : error && !logs.length ? (
+            <div role="alert" className="text-center text-slate-300 py-12">
+              {error}
+              <button onClick={refresh} className="btn btn-secondary btn-sm ml-3">Retry</button>
             </div>
           ) : logs.length === 0 ? (
             <p className="text-center text-slate-400 py-12">No audit log entries found</p>
@@ -237,15 +165,16 @@ export default function AuditPage() {
               ))}
 
               {hasMore && (
-                <div className="pt-2 flex justify-center">
+                <div className="pt-2 flex justify-center items-center gap-3">
+                  {error && <span role="alert" className="text-slate-300">{error}</span>}
                   <button
-                    onClick={loadMore}
+                    onClick={() => dispatch({ type: 'more' })}
                     disabled={isLoadingMore}
                     className="btn btn-secondary btn-sm"
                   >
                     {isLoadingMore
                       ? 'Loading...'
-                      : `Load ${Math.min(PAGE_SIZE, total - logs.length)} more`}
+                      : error ? 'Retry' : `Load ${Math.min(PAGE_SIZE, total - logs.length)} more`}
                   </button>
                 </div>
               )}
