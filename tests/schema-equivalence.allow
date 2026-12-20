@@ -1,0 +1,18 @@
+# Reviewed differences between the historical replay (supabase/migrations/
+# through the bootstrap stand-ins) and the clean baseline plus the Rhino
+# compatibility profile. tests/database.sh fails on any other difference, and
+# on any entry below that no longer matches anything.
+#
+# Format: <side>\t<extended regex matched against snapshot lines>\t<reason>
+#   side = historical (line only in the historical replay)
+#          baseline   (line only in the clean installation)
+#          both       (the line differs; both versions are expected)
+historical	^(column|constraint|index|relation)\|public\.product_codes	Rhino Code's table, present only as a stand-in for historical migrations. Not part of Access.
+historical	^(policy|trigger)\|public\.product_codes\|	Rhino Code's policies and trigger on its table. Not part of Access.
+historical	^(function|trigger-function-acl)\|public\.enforce_product_codes_verified_only_update\(	Rhino Code's product update guard. Not part of Access.
+historical	^(function|function-acl)\|public\.log_audit_event\(	Legacy client audit writer. Revoked from clients by 20261219200122 and unused by Access; new installations do not get it.
+historical	^index\|public\.audit_logs\|idx_audit_logs_created_at\|	Production duplicate of audit_logs_created_at_desc_idx (same column, same order).
+historical	^index\|public\.user_roles\|idx_user_roles_user_id\|	Production duplicate of the unique index user_roles_user_id_key.
+both	^column\|public\.audit_logs\.resource_type\|	Rhino Code's column default 'product' is not carried into new installations; every Access writer names its resource type.
+both	^constraint\|public\.audit_logs\|audit_logs_action_check\|	Rhino's fixed vocabulary (Code actions plus invite and password_set) becomes a format check, so modules choose their own action names.
+both	^trigger-function-acl\|	EXECUTE on a trigger function is never checked when its trigger fires. The baseline revokes it from every API role; history granted it.
