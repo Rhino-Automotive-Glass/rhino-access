@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Database suite. Everything runs inside a throwaway PostgreSQL container with
 # no network (--network none): it never reaches the shared Supabase project or
-# any local stack. tests/database-suite.sh lists the runs.
+# any local stack. tests/database-suite.sh lists the runs. The provisioning
+# ledger suite (tests/provisioning-ledger.sh) then does the same in its own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,3 +25,5 @@ tar -C "$bundle" -cf - . | docker run --rm -i --network none --user postgres --e
   public.ecr.aws/supabase/postgres:17.6.1.156 -ec '
     mkdir /tmp/suite && cd /tmp/suite && tar -xf - && bash database-suite.sh
   '
+
+bash tests/provisioning-ledger.sh

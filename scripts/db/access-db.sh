@@ -38,6 +38,8 @@ cd "$ROOT"
 
 die() { printf 'access-db: %s\n' "$*" >&2; exit 1; }
 note() { printf '%s\n' "$*" >&2; }
+# shellcheck source=lib/install.sh
+. scripts/db/lib/install.sh
 
 command=${1:-}
 [ -n "$command" ] || { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
@@ -69,6 +71,7 @@ configure_env() {
   project="rhino-access-local-$env_name"
   workdir="$ROOT/.supabase-local/$env_name"
   container="supabase_db_$project"
+  target_label=$project
   marker="rhino-access disposable local environment $project"
   api_port=${base}21 db_port=${base}22 shadow_port=${base}20 studio_port=${base}23
   mail_port=${base}24 analytics_port=${base}27 pooler_port=${base}29 inspector_port=${base}83
@@ -158,6 +161,8 @@ email_sent = 1000
 
 [auth.email]
 enable_confirmations = false
+
+$(node scripts/db/auth-config.mjs local-toml Access "$workdir/supabase/templates")
 TOML
 }
 
@@ -250,115 +255,22 @@ status_value() {
 }
 
 # ------------------------------------------------------------- provision ---
-
-ledger_sql=$(cat <<'SQL'
-CREATE SCHEMA IF NOT EXISTS private;
-REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated, service_role;
-CREATE TABLE IF NOT EXISTS private.platform_migrations (
-  module text NOT NULL,
-  version text NOT NULL,
-  name text NOT NULL,
-  checksum text NOT NULL,
-  applied_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (module, version)
-);
-COMMENT ON TABLE private.platform_migrations IS
-  'Provisioning ledger: which module files were applied, with their sha256. Written only by the provisioner.';
-REVOKE ALL ON private.platform_migrations FROM PUBLIC, anon, authenticated, service_role;
-SQL
-)
-
-checksum() { shasum -a 256 "$1" | cut -d' ' -f1; }
-
-# Applies one file in its own transaction, recording it in the ledger inside
-# that same transaction: the file and its ledger row commit or fail together.
-apply_file() {
-  local module=$1 version=$2 file=$3 on_conflict=${4:-} name sum
-  name=$(basename "$file")
-  [[ $module =~ ^[a-z0-9_:-]+$ && $version =~ ^[A-Za-z0-9_.-]+$ && $name =~ ^[A-Za-z0-9_.-]+$ ]] \
-    || die "Unsafe ledger values for $file"
-  [ "$(grep -c '^BEGIN;$' "$file")" = 1 ] && [ "$(grep -c '^COMMIT;$' "$file")" = 1 ] \
-    || die "$file must contain exactly one 'BEGIN;' line and one 'COMMIT;' line"
-  sum=$(checksum "$file")
-  note "Applying $module $version ($name)"
-  awk -v row="INSERT INTO private.platform_migrations (module, version, name, checksum) VALUES ('$module', '$version', '$name', '$sum') $on_conflict;" \
-    '$0 == "COMMIT;" { print row } { print }' "$file" | sql -o /dev/null
-}
-
-# Checks the ledger against the install plan. Prints the plan entries still
-# to apply. Fails if an applied file changed, is unknown, or was skipped.
-pending_plan() {
-  local applied plan line module version path recorded expected seen_gap=0
-  applied=$(sql -At -F'|' -c "SELECT module, version, checksum FROM private.platform_migrations
-    WHERE module = 'access' ORDER BY version")
-  plan=$(bash scripts/db/install-plan.sh)
-  while IFS='|' read -r module version recorded; do
-    [ -n "$module" ] || continue
-    path=$(printf '%s\n' "$plan" | awk -F'|' -v v="$version" '$2 == v { print $3 }')
-    [ -n "$path" ] || die "Ledger has access $version, which is not in the install plan. Refusing."
-    expected=$(checksum "$path")
-    [ "$recorded" = "$expected" ] || die "$path changed after it was applied (ledger $recorded, file $expected). Write a new migration instead."
-  done <<< "$applied"
-  while IFS='|' read -r module version path; do
-    if printf '%s\n' "$applied" | grep -q "^access|$version|"; then
-      [ "$seen_gap" = 0 ] || die "access $version is applied but an earlier file is not. Refusing."
-    else
-      seen_gap=1
-      printf '%s|%s|%s\n' "$module" "$version" "$path"
-    fi
-  done <<< "$plan"
-}
+# The install logic itself is in lib/install.sh, shared with access-hosted.sh.
 
 provision() {
   require_marker
-  local has_ledger tables
-  has_ledger=$(sql -At -c "SELECT to_regclass('private.platform_migrations') IS NOT NULL")
-  if [ "$has_ledger" != t ]; then
-    # Only an empty target may be provisioned from scratch.
-    tables=$(sql -At -c "SELECT string_agg(schemaname || '.' || tablename, ', ')
-      FROM pg_tables WHERE schemaname IN ('public', 'private')")
-    [ -z "$tables" ] || die "Refusing: $tables already exist and there is no provisioning ledger. This is not an empty installation."
-    sql -o /dev/null <<< "$ledger_sql"
-  fi
-  local pending
-  pending=$(pending_plan)
-  if [ -z "$pending" ]; then
-    note "Access is up to date in $project."
-  else
-    while IFS='|' read -r module version path; do
-      apply_file "$module" "$version" "$path"
-    done <<< "$pending"
-  fi
-  sql -o /dev/null -v url="$access_url" <<'SQL'
-SELECT private.access_set_app_url('access', NULLIF(:'url', ''));
-NOTIFY pgrst, 'reload schema';
-SQL
-  note "Provisioned $project. Access URL: $access_url"
+  install_access "$access_url"
 }
 
 require_provisioned() {
   require_marker
-  [ "$(sql -At -c "SELECT to_regclass('private.platform_migrations') IS NOT NULL")" = t ] \
-    || die "$project is not provisioned. Run: npm run db:provision -- --env $env_name"
-  [ -z "$(pending_plan)" ] || die "$project has pending Access migrations. Run db:provision first."
+  has_ledger || die "$project is not provisioned. Run: npm run db:provision -- --env $env_name"
+  require_installed
 }
 
 register() {
-  [ -n "$target" ] || die 'register needs a profile name (rhino) or a .sql file'
-  require_provisioned
-  local file module
-  if [[ $target =~ ^[a-z_]+$ ]] && [ -f "supabase/registrations/$target.sql" ]; then
-    file="supabase/registrations/$target.sql" module="profile:$target"
-  elif [ -f "$target" ] && [[ $target == *.sql ]]; then
-    file=$target module="registration:$(basename "$target" .sql)"
-  else
-    die "No registration profile or file '$target'"
-  fi
-  # Registrations are create-only and safe to repeat; the ledger keeps the
-  # latest checksum and time.
-  apply_file "$module" current "$file" \
-    'ON CONFLICT (module, version) DO UPDATE SET checksum = EXCLUDED.checksum, name = EXCLUDED.name, applied_at = now()'
-  sql -o /dev/null -c "NOTIFY pgrst, 'reload schema'"
+  require_marker
+  register_target "$target"
 }
 
 # ---------------------------------------------------------------- users ---
@@ -390,24 +302,13 @@ auth_user() {
 }
 
 first_admin() {
-  [ -n "$email" ] && [ -n "$user_id" ] || die 'first-admin needs --email and --user-id'
-  [[ $user_id =~ ^[0-9a-fA-F-]{36}$ ]] || die 'user id must be a UUID'
-  require_provisioned
-  sql -At -v email="$email" -v uid="$user_id" <<'SQL'
-SELECT private.access_bootstrap_first_administrator(:'email', :'uid'::uuid);
-SQL
+  require_marker
+  bootstrap_admin "$email" "$user_id"
 }
 
 set_active() {
-  [[ $target =~ ^[a-z][a-z0-9_]*$ ]] || die "$command needs an application key"
-  require_provisioned
-  local url_given=0
-  [ "$1" = false ] || [ -z "${app_url:-}" ] || url_given=1
-  sql -At -v key="$target" -v active="$1" -v url="${app_url:-}" -v set_url="$url_given" <<'SQL'
-SELECT private.access_set_app_url(:'key', :'url') WHERE :'set_url' = '1';
-SELECT private.access_set_app_active(:'key', :'active'::boolean);
-SELECT key || ' active=' || is_active || ' url=' || COALESCE(url, '(none)') FROM public.connected_apps WHERE key = :'key';
-SQL
+  require_marker
+  set_app_active "$target" "$1" "${app_url:-}"
 }
 
 seed_test() {
@@ -438,16 +339,11 @@ SQL
 
 # --------------------------------------------------------------- checks ---
 
-ledger_report() {
-  sql -At -F' ' -c "SELECT module, version, name, left(checksum, 12), applied_at::timestamp(0)
-    FROM private.platform_migrations ORDER BY applied_at, module, version"
-}
-
 verify() {
   require_provisioned
   note "Ledger matches the install plan and every applied file is unchanged."
   ledger_report
-  sql < tests/security.sql
+  security_check
 }
 
 case $command in
@@ -455,7 +351,7 @@ case $command in
   stop) stop ;;
   status)
     if container_running; then guard; echo "$project running (API $api_port, database $db_port)"
-      if [ "$(sql -At -c "SELECT to_regclass('private.platform_migrations') IS NOT NULL")" = t ]; then ledger_report
+      if has_ledger; then ledger_report
       else echo 'not provisioned'; fi
     else echo "$project stopped"; fi ;;
   provision) provision ;;
@@ -465,10 +361,10 @@ case $command in
   first-admin) first_admin ;;
   activate) set_active true ;;
   deactivate) set_active false ;;
-  security) require_marker; sql < tests/security.sql ;;
+  security) require_marker; security_check ;;
   verify) verify ;;
   snapshot) require_marker; sql -At < tests/schema-snapshot.sql ;;
-  rebuild) destroy; start; provision ;;
+  rebuild) require_ledger_contract; destroy; start; provision ;; # nothing is destroyed for an install that cannot follow
   psql) require_marker; docker exec -it "$container" psql -U postgres -d postgres ;;
   env)
     require_marker
@@ -479,19 +375,44 @@ case $command in
     # Two freshly provisioned installations. In each, the same e-mail address
     # becomes the first administrator through the supported path: an Auth
     # Admin API user, then first-admin. Passwords are random per run.
+    # Environment a is installed by this runner; environment b through
+    # access-hosted.sh, exactly as a hosted customer project is, from a clean
+    # copy that holds only the files of scripts/db/distribution.sh. Both must
+    # end up with the same schema and registry.
     owner_email=owner@example.test
+    require_ledger_contract
+    dist=$(mktemp -d)
+    trap 'status=$?; rm -rf "$dist"; exit $status' EXIT
+    bash scripts/db/distribution.sh "$dist"
     for e in a b; do
-      configure_env "$e"; destroy; start; provision
+      configure_env "$e"; destroy; start
       owner_password=$(openssl rand -base64 18)
-      owner_id=$(create_auth_user "$owner_email" "$owner_password")
-      email=$owner_email user_id=$owner_id
-      first_admin >/dev/null
+      if [ "$e" = a ]; then
+        provision
+        owner_id=$(create_auth_user "$owner_email" "$owner_password")
+        email=$owner_email user_id=$owner_id
+        first_admin >/dev/null
+      else
+        hosted=(env "ACCESS_DB_URL=postgresql://postgres:postgres@127.0.0.1:$db_port/postgres"
+          bash "$dist/scripts/db/access-hosted.sh")
+        "${hosted[@]}" provision --config "$ROOT/tests/fixtures/installations/local-b.json" --confirm local-b
+        owner_id=$(create_auth_user "$owner_email" "$owner_password")
+        "${hosted[@]}" first-admin --config "$ROOT/tests/fixtures/installations/local-b.json" --confirm local-b \
+          --email "$owner_email" --user-id "$owner_id" >/dev/null
+      fi
+      sql -At < tests/schema-snapshot.sql > "$workdir/snapshot.txt"
       upper=$(printf '%s' "$e" | tr a-z A-Z)
       export "ACCESS_IT_${upper}_URL=$(status_value API_URL)" "ACCESS_IT_${upper}_ANON=$(status_value ANON_KEY)" \
         "ACCESS_IT_${upper}_SERVICE=$(status_value SERVICE_ROLE_KEY)" "ACCESS_IT_${upper}_DB=$container" \
         "ACCESS_IT_${upper}_OWNER_ID=$owner_id" "ACCESS_IT_${upper}_OWNER_PASSWORD=$owner_password"
     done
     export ACCESS_IT_OWNER_EMAIL=$owner_email
+    # The two install paths agree: same objects, privileges, functions and
+    # registry.
+    if ! diff -u "$ROOT/.supabase-local/a/snapshot.txt" "$ROOT/.supabase-local/b/snapshot.txt" >&2; then
+      die 'The hosted provisioner and the local runner installed different schemas'
+    fi
+    note "Both install paths produced the same schema ($(wc -l < "$ROOT/.supabase-local/a/snapshot.txt" | tr -d ' ') facts)."
     # shellcheck disable=SC2086 # the default is a glob
     node --import tsx --test --test-concurrency=1 ${target:-tests/integration/*.test.ts} ;;
   *) die "Unknown command '$command'" ;;

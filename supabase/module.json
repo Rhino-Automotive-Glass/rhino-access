@@ -12,6 +12,11 @@
     "applyAfterCutoff": true,
     "fileConvention": "<version>_<name>.sql; one transaction: first statement BEGIN;, last statement COMMIT;"
   },
+  "provisioningLedger": {
+    "version": 1,
+    "file": "provisioning/platform-migrations.sql",
+    "table": "private.platform_migrations"
+  },
   "requires": {
     "postgres": ">=15",
     "supabaseAuth": ["auth.users", "auth.uid()", "auth.role()"],

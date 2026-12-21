@@ -1,0 +1,17 @@
+{
+  "project_ref": "abcdefghijklmnopqrst",
+  "product_name": "Example Access",
+  "access_url": "https://access.example.com",
+  "redirect_urls": [
+    "https://access.example.com/auth/callback",
+    "https://stock.example.com/auth/callback"
+  ],
+  "smtp": {
+    "host": "smtp.example.com",
+    "port": 587,
+    "user": "apikey",
+    "admin_email": "no-reply@example.com",
+    "sender_name": "Example Access"
+  },
+  "email_rate_limit_per_hour": 30
+}

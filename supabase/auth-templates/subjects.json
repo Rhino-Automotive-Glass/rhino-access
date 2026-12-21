@@ -1,0 +1,7 @@
+{
+  "invite": "Invitación a __PRODUCT_NAME__",
+  "recovery": "Restablece tu contraseña de __PRODUCT_NAME__",
+  "confirmation": "Confirma tu correo en __PRODUCT_NAME__",
+  "magic_link": "Tu enlace de acceso a __PRODUCT_NAME__",
+  "email_change": "Confirma tu nuevo correo en __PRODUCT_NAME__"
+}

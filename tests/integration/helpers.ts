@@ -20,6 +20,8 @@ export interface Env {
   ownerId: string;
   ownerEmail: string;
   ownerPassword: string;
+  /** The stack's mail catcher (Mailpit), where Auth delivers its emails. */
+  mail: string;
 }
 
 function required(key: string) {
@@ -42,6 +44,7 @@ export function env(name: EnvName): Env {
     ownerId: required(prefix + 'OWNER_ID'),
     ownerEmail: required('ACCESS_IT_OWNER_EMAIL'),
     ownerPassword: required(prefix + 'OWNER_PASSWORD'),
+    mail: name === 'a' ? 'http://127.0.0.1:57324' : 'http://127.0.0.1:57424',
   };
 }
 
