@@ -115,7 +115,7 @@ export default function SetPasswordModal({
         <p className="text-sm text-slate-300">
           Set a new password for{' '}
           <span className="font-semibold text-white">{email}</span>. It works in
-          every Rhino app. Tell them directly; they can change it later under
+          every connected app. Tell them directly; they can change it later under
           Account&nbsp;→&nbsp;Password.
         </p>
 

@@ -62,18 +62,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // The shared Invite template builds its link as
+    // The Invite template builds its link as
     // {{ .RedirectTo }}?token_hash=...&type=invite, so this must be an app's
-    // callback with no query string of its own. For now invites land in Rhino
-    // Code: its /auth/callback sends invitees to its /reset-password to choose
-    // their first password, then to its home, signed in there. The URL must be
-    // in the project's Auth "Redirect URLs" allowlist; an unlisted one is
-    // replaced by the Site URL. See getInviteRedirectUrl().
+    // callback with no query string of its own: this app's, unless
+    // INVITE_APP_URL names another (Rhino sends invitees to Rhino Code). The
+    // URL must be in the project's Auth "Redirect URLs" allowlist; an unlisted
+    // one is replaced by the Site URL. See getInviteAppUrl().
+    let redirectTo: string;
+    try {
+      redirectTo = getInviteRedirectUrl();
+    } catch (configError) {
+      console.error('Invitation redirect is misconfigured', (configError as Error).message);
+      return NextResponse.json(
+        { error: 'Invitations are not configured for this installation' },
+        { status: 500 }
+      );
+    }
     const adminClient = createAdminClient();
-    const { data, error } = await adminClient.auth.admin.inviteUserByEmail(
-      email,
-      { redirectTo: getInviteRedirectUrl() }
-    );
+    const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email, { redirectTo });
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });

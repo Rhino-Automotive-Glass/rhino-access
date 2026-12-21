@@ -5,6 +5,7 @@ import ShellBackground from '@/app/components/launcher/ShellBackground'
 import { signOut } from '@/app/lib/auth/actions'
 import { RoleProvider } from '@/app/contexts/RoleContext'
 import ToastContainer from '@/app/components/ui/Toast'
+import { branding } from '@/app/lib/branding'
 
 export default async function DashboardLayout({
   children,
@@ -30,7 +31,7 @@ export default async function DashboardLayout({
           <div className="flex-1">{children}</div>
           <footer className="border-t border-white/5 px-6 py-5">
             <p className="mx-auto max-w-6xl text-center text-xs text-slate-500">
-              © {new Date().getFullYear()} Rhino Automotive Glass · Internal use only
+              {branding.organization ? `© ${new Date().getFullYear()} ${branding.organization} · ` : ''}Internal use only
             </p>
           </footer>
         </div>

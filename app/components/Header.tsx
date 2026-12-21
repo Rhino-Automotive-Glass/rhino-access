@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useRef, useEffect, useTransition } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRole } from '../contexts/RoleContext';
 import RoleBadge from './ui/RoleBadge';
+import BrandMark from './BrandMark';
+import { branding } from '../lib/branding';
 
 /**
  * Admin pages. Each shows only with its permission, so a regular user never
@@ -123,18 +124,20 @@ export default function Header({ onSignOut }: { onSignOut: () => Promise<void> }
     <header className="sticky top-0 z-40 border-b border-white/5 bg-slate-950/60 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-8">
-          <Link href="/" className="flex items-center gap-3" aria-label="Rhino Access home">
+          <Link href="/" className="flex items-center gap-3" aria-label={`${branding.productName} home`}>
             <span className="relative shrink-0">
               <span
                 className="absolute rounded-full bg-blue-600 opacity-30"
                 style={{ inset: '-4px', filter: 'blur(10px)' }}
                 aria-hidden="true"
               />
-              <Image src="/rhino-logo.png" alt="" width={34} height={34} className="relative" priority />
+              <BrandMark size={34} className="relative" priority />
             </span>
             <span className="leading-tight">
-              <span className="block text-sm font-bold uppercase tracking-widest text-white">Rhino</span>
-              <span className="block text-[10px] uppercase tracking-widest text-slate-500">Access</span>
+              <span className="block text-sm font-bold uppercase tracking-widest text-white">{branding.name ?? 'Access'}</span>
+              {branding.name && (
+                <span className="block text-[10px] uppercase tracking-widest text-slate-500">Access</span>
+              )}
             </span>
           </Link>
 
