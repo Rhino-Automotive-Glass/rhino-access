@@ -189,6 +189,54 @@ for (const success of [false, true]) {
   });
 }
 
+// Where the invite link points comes from this installation's configuration.
+function withEnv(t: TestContext, values: Record<string, string | undefined>) {
+  const saved = Object.fromEntries(Object.keys(values).map((k) => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(values)) {
+    if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+}
+
+for (const [label, inviteApp, expected] of [
+  ['lands on this installation by default', undefined, 'https://access.customer.test/auth/callback'],
+  ['lands on the configured app', 'https://code.app.rhinoautoglass.mx', 'https://code.app.rhinoautoglass.mx/auth/callback'],
+  ['ignores a trailing slash', 'https://other.customer.test/', 'https://other.customer.test/auth/callback'],
+] as const) {
+  test('invitation ' + label, async (t) => {
+    withEnv(t, { NEXT_PUBLIC_SITE_URL: 'https://access.customer.test', INVITE_APP_URL: inviteApp });
+    let redirectTo: string | null = null;
+    fixture(t, {
+      'GET /rest/v1/roles': { id: roleId, hierarchy_level: 10 },
+      [sendInvite]: (_: RequestInit, url: URL) => {
+        redirectTo = url.searchParams.get('redirect_to');
+        return Response.json({ id: userId });
+      },
+      'POST /rest/v1/rpc/record_access_auth_event': null,
+      [levels]: { requesterLevel: 80, pendingRemoval: false, targetLevel: 0 },
+      [assignRole]: null,
+    });
+    assert.equal((await invite(request(inviteBody))).status, 200);
+    assert.equal(redirectTo, expected);
+  });
+}
+
+for (const bad of ['code.app.example.test', 'http://code.example.test', 'https://code.example.test/auth/callback',
+  'https://code.example.test/?x=1', 'https://code.example.test/#x', 'https://user:pw@code.example.test']) {
+  test('misconfigured INVITE_APP_URL sends no invitation: ' + bad, async (t) => {
+    withEnv(t, { NEXT_PUBLIC_SITE_URL: 'https://access.customer.test', INVITE_APP_URL: bad });
+    t.mock.method(console, 'error', () => {});
+    const calls = fixture(t, { 'GET /rest/v1/roles': { id: roleId, hierarchy_level: 10 } });
+    const response = await invite(request(inviteBody));
+    assert.equal(response.status, 500);
+    assert.ok(!calls.includes(sendInvite) && !calls.includes(assignRole));
+  });
+}
+
 const listAuth = 'GET /auth/v1/admin/users';
 const readRoles = 'GET /rest/v1/user_roles';
 const pending = 'POST /rest/v1/rpc/pending_access_removals';

@@ -10,7 +10,7 @@ Every object in a customer database has exactly one owner, the module whose file
 | `stock` (Phase 1B) | rhino-stock | its own `supabase/module/` | `stock` |
 | other apps | their repositories | their own module files | their app key |
 
-`supabase/module.json` is Access's manifest. It names the baseline and its cut-off, the migrations directory, the prerequisites (PostgreSQL ≥ 15, Supabase Auth's `auth.users`, `auth.uid()`, `auth.role()`, and the `anon`, `authenticated` and `service_role` roles) and what it provides: tables, contract functions, the registration API and the bootstrap. No PostgreSQL extensions are required.
+`supabase/module.json` is Access's manifest. It names the baseline and its cut-off, the migrations directory, the prerequisites (PostgreSQL ≥ 15, Supabase Auth's `auth.users`, `auth.uid()`, `auth.role()`, and the `anon`, `authenticated` and `service_role` roles), the shared provisioning ledger (`provisioningLedger`), and what it provides: tables, contract functions, the registration API and the bootstrap. No PostgreSQL extensions are required.
 
 ## What Access owns
 
@@ -18,7 +18,7 @@ Every object in a customer database has exactly one owner, the module whose file
 |---|---|
 | Schemas | `private`, shared with modules that keep their internals there (see naming). Access revokes every API role's access to it. |
 | Tables | `public.roles`, `public.permissions`, `public.role_permissions`, `public.user_roles`, `public.user_permissions`, `public.connected_apps`, `public.audit_logs`, `private.pending_user_removals` |
-| Ledger | `private.platform_migrations`. Created and written only by the provisioner, never by a module file. |
+| Ledger | `private.platform_migrations`. Defined once, in `supabase/provisioning/platform-migrations.sql` ([contract](phase-1c-handoff.md)). Created and written only by the provisioner, never by a module file. |
 | Authorization contract | `public.user_has_permission`, `public.get_my_permissions`, `public.get_user_permissions`, `public.current_user_hierarchy_level`, `public.user_hierarchy_level` |
 | Access app RPCs | `access_target_levels`, `get_user_override_snapshot`, `replace_user_permission_overrides(5 args)`, `prepare_user_removal`, `get_app_access_counts`, `search_audit_logs`, `search_access_audit`, and the service-role-only `pending_access_removals`, `access_removal_complete`, `record_access_auth_event` |
 | Internals | `private.hierarchy_level`, `private.replace_user_permission_overrides(3 args)`, `private.guard_access_assignment`, `private.complete_user_removal`, `private.stamp_audit_actor`, trigger functions `public.update_updated_at`, `public.log_role_change`, `public.log_permission_override_change` |
@@ -56,7 +56,7 @@ The validation is enforced by `private.access_assert_key`.
 ## Install order and dependencies
 
 1. Supabase project with Auth (provided by Supabase).
-2. `access` baseline (`20261220002000`), then every `access` migration after the cut-off, in version order.
+2. The provisioning ledger (`supabase/provisioning/platform-migrations.sql`), unless the installation deliberately omits it. Then the `access` baseline (`20261220002000`) and every `access` migration after the cut-off, in version order.
 3. Module files. Each first checks the Access contract it needs: required functions, signatures, and a ledger version at or above the registration API (`20261221000000`). Then it creates its own objects and registers through the API. rhino-stock's `supabase/module/checks/access-contract.sql` is the reference implementation.
 4. Optional registration profiles (`supabase/registrations/<profile>.sql`), for installations that need a fixed set of apps, such as Rhino's.
 

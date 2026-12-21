@@ -1,0 +1,6 @@
+# Supabase projects that scripts/db/access-hosted.sh refuses to touch, for any
+# command, read-only ones included. Changes there are made by hand (Path B:
+# docs/platform/production-compatibility.md). One ref per line, then a note.
+# The project this repository is linked to (supabase/.temp/project-ref) is
+# refused as well.
+uzgomevojvzdzfunjhdr  Rhino shared production: Rhino Access, Code, Origin, Stock, Plan, Catalog

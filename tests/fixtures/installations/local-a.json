@@ -1,0 +1,6 @@
+{
+  "project_ref": "local-a",
+  "product_name": "Access",
+  "access_url": "http://localhost:3000",
+  "redirect_urls": ["http://localhost:3000/auth/callback"]
+}

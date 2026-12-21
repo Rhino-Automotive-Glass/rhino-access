@@ -1,4 +1,5 @@
 import { AuthLayout } from '@rhino-automotive-glass/auth-ui'
+import { branding } from '@/app/lib/branding'
 
 export default function AuthRootLayout({
   children,
@@ -7,9 +8,9 @@ export default function AuthRootLayout({
 }) {
   return (
     <AuthLayout
-      backgroundImage="/parabrisas-medallones-van-camioneta-autobuses.webp"
-      backgroundAlt="Rhino Automotive Glass"
-      title="Rhino Access"
+      backgroundImage={branding.authBackground}
+      backgroundAlt={branding.organization ?? ''}
+      title={branding.productName}
       subtitle="Gestión de usuarios y permisos"
     >
       {children}

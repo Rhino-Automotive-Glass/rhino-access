@@ -5,6 +5,7 @@ import { useRole } from '@/app/contexts/RoleContext';
 import RoleBadge from '@/app/components/ui/RoleBadge';
 import AppCard from '@/app/components/launcher/AppCard';
 import { getLauncherApps, sortActions } from '@/app/lib/launcher/apps';
+import { branding } from '@/app/lib/branding';
 import {
   formatAppName,
   getAppMetadata,
@@ -41,8 +42,8 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Home: the launcher. Everyone lands here after signing in to Rhino Access
- * (admin invites currently land in Rhino Code instead: see INVITE_APP_URL).
+ * Home: the launcher. Everyone lands here after signing in to Access
+ * (admin invites land wherever INVITE_APP_URL says; see getInviteAppUrl).
  * First the apps the user can open, then the admin tools (only with their
  * permissions), then their own account and permissions.
  */
@@ -125,7 +126,7 @@ export default function HomePage() {
           Your apps
         </h1>
         <p className="mb-10 text-slate-400">
-          Every Rhino app you have access to, in one place.
+          Every {branding.name ? `${branding.name} app` : 'app'} you have access to, in one place.
         </p>
 
         {launcherApps.length > 0 ? (
@@ -146,7 +147,7 @@ export default function HomePage() {
               <>
                 <h2 className="text-lg font-semibold text-white">No apps assigned yet</h2>
                 <p className="mt-1 max-w-md text-sm text-slate-400">
-                  Your role doesn&apos;t include any Rhino apps yet. Ask an
+                  Your role doesn&apos;t include any apps yet. Ask an
                   administrator if you need access to one.
                 </p>
               </>
@@ -154,7 +155,7 @@ export default function HomePage() {
               <>
                 <h2 className="text-lg font-semibold text-white">Your account is ready</h2>
                 <p className="mt-1 max-w-md text-sm text-slate-400">
-                  An administrator will give you access to the Rhino apps soon.
+                  An administrator will give you access to your apps soon.
                   They&apos;ll appear here as soon as they do.
                 </p>
               </>

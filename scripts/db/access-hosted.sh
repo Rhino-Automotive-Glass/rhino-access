@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# Installs, upgrades and configures Access in a hosted customer Supabase
+# project (one project per customer). The disposable local stacks use
+# scripts/db/access-db.sh; both share scripts/db/lib/install.sh.
+#
+#   access-hosted.sh <command> --config <installation.json> [options]
+#
+#   plan         Read-only: the target, its ledger and the files still to apply.
+#   status       Read-only: ledger and registered applications.
+#   verify       Read-only: ledger integrity, then the security invariants
+#                (in a transaction that is rolled back).
+#   provision    Install Access, or apply the migrations it lacks, and set
+#                Access's URL from the file.                  --confirm REF
+#   register     <profile|file.sql>: a module registration.   --confirm REF
+#   first-admin  --email E --user-id ID: the first administrator (once).
+#                                                             --confirm REF
+#   activate     <app> [--url URL]: show a registered app.    --confirm REF
+#   deactivate   <app>: hide it from the launcher.            --confirm REF
+#   auth-check   Read-only: compare the project's Auth settings (sign-ups,
+#                Site URL, Redirect URLs, templates, SMTP, limits) with the file.
+#   auth-apply   Set them, then check again.                  --confirm REF
+#
+# Secrets come from the environment, never from arguments or files:
+#   ACCESS_DB_URL          the project's direct connection
+#                          (postgresql://postgres:…@db.<ref>.supabase.co:5432/postgres)
+#                          or session pooler (postgres.<ref>@…pooler.supabase.com:5432)
+#   SUPABASE_ACCESS_TOKEN  a Supabase personal access token (auth-*)
+#   ACCESS_SMTP_PASSWORD   the SMTP password (auth-apply; kept if unset and
+#                          SMTP is already configured)
+#
+# Guards, in order: the project must not be protected (scripts/db/protected-
+# projects, the shared Rhino project, or the project this repo is linked to);
+# the database URL must belong to the file's project; every write needs
+# --confirm with the project ref; and a database that holds tables but no
+# provisioning ledger is never provisioned. The installation file's
+# project_ref may also be local-a / local-b: the disposable stacks, which the
+# integration tests provision through this script.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$ROOT"
+
+die() { printf 'access-hosted: %s\n' "$*" >&2; exit 1; }
+note() { printf '%s\n' "$*" >&2; }
+# shellcheck source=lib/install.sh
+. scripts/db/lib/install.sh
+
+command=${1:-}
+[ -n "$command" ] || { sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+shift
+
+config_file='' confirm='' email='' user_id='' app_url='' target=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --config) config_file=${2:?--config needs a file}; shift 2 ;;
+    --confirm) confirm=${2:?--confirm needs the project ref}; shift 2 ;;
+    --email) email=${2:?--email needs a value}; shift 2 ;;
+    --user-id) user_id=${2:?--user-id needs a value}; shift 2 ;;
+    --url) app_url=${2:?--url needs a value}; shift 2 ;;
+    -*) die "Unknown option $1" ;;
+    *) [ -z "$target" ] || die "Unexpected argument $1"; target=$1; shift ;;
+  esac
+done
+
+case $command in
+  plan|status|verify|provision|register|first-admin|activate|deactivate|auth-check|auth-apply) ;;
+  *) die "Unknown command '$command'" ;;
+esac
+
+# ------------------------------------------------------------ the target ---
+
+[ -n "$config_file" ] || die 'Every command needs --config <installation.json>'
+[ -f "$config_file" ] || die "No installation file $config_file"
+config=$(node scripts/db/auth-config.mjs validate "$config_file") || die "Invalid installation file $config_file"
+ref=$(jq -r .project_ref <<< "$config")
+access_url=$(jq -r .access_url <<< "$config")
+target_label=$ref
+local_env=''
+if [[ $ref =~ ^local-([ab])$ ]]; then local_env=${BASH_REMATCH[1]}; fi
+
+# Protected projects are refused before anything else, read-only commands too.
+while read -r protected _; do
+  [ -n "$protected" ] && [ "${protected:0:1}" != '#' ] || continue
+  [ "$ref" != "$protected" ] || die "Project $ref is protected (scripts/db/protected-projects). Changes there are made by hand."
+done < scripts/db/protected-projects
+if [ -s supabase/.temp/project-ref ] && [ "$ref" = "$(tr -d '[:space:]' < supabase/.temp/project-ref)" ]; then
+  die "Project $ref is the project this repository is linked to. Refusing."
+fi
+
+case $command in
+  provision|register|first-admin|activate|deactivate|auth-apply)
+    [ "$confirm" = "$ref" ] || die "$command changes $ref. Repeat the project ref: --confirm $ref" ;;
+esac
+# A broken ledger contract is refused before any connection.
+case $command in plan|provision) require_ledger_contract ;; esac
+
+# --------------------------------------------------------------- database ---
+
+connect() {
+  [ -n "${ACCESS_DB_URL:-}" ] || die 'Set ACCESS_DB_URL to the project database connection string'
+  local parts host port user database
+  parts=$(node -e '
+    const u = new URL(process.env.ACCESS_DB_URL);
+    if (!/^postgres(ql)?:$/.test(u.protocol)) throw new Error("not a postgres URL");
+    console.log(JSON.stringify({ host: u.hostname, port: u.port || "5432", user: decodeURIComponent(u.username),
+      password: decodeURIComponent(u.password), database: decodeURIComponent(u.pathname.slice(1)) || "postgres" }));
+  ' 2>/dev/null) || die 'ACCESS_DB_URL is not a postgresql:// URL'
+  host=$(jq -r .host <<< "$parts") port=$(jq -r .port <<< "$parts")
+  user=$(jq -r .user <<< "$parts") database=$(jq -r .database <<< "$parts")
+  [ "$database" = postgres ] || die "Expected database postgres, not $database"
+  if [ -n "$local_env" ]; then
+    local local_port
+    case $local_env in a) local_port=57322 ;; b) local_port=57422 ;; esac
+    [[ $host =~ ^(127\.0\.0\.1|localhost)$ && $port = "$local_port" && $user = postgres ]] \
+      || die "$ref is a disposable local stack: expected postgres@127.0.0.1:$local_port"
+    export PGSSLMODE=disable
+  else
+    if [ "$host" = "db.$ref.supabase.co" ]; then
+      [ "$user" = postgres ] || die "Expected user postgres for the direct connection"
+    elif [[ $host =~ ^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$ ]]; then
+      [ "$user" = "postgres.$ref" ] || die "Pooler user $user does not belong to project $ref"
+    else
+      die "ACCESS_DB_URL host $host is not project $ref's database"
+    fi
+    [ "$port" = 5432 ] || die "Use port 5432 (direct or session pooler); the transaction pooler cannot run a migration's transaction"
+    export PGSSLMODE=require
+  fi
+  export PGHOST=$host PGPORT=$port PGUSER=$user PGDATABASE=postgres
+  PGPASSWORD=$(jq -r .password <<< "$parts")
+  export PGPASSWORD
+  export PGOPTIONS='-c client_min_messages=warning' PGCONNECT_TIMEOUT=15 PGAPPNAME=access-hosted
+  if [ -n "$local_env" ]; then
+    local marker="rhino-access disposable local environment rhino-access-local-$local_env"
+    [ "$(sql -At -c "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = 'postgres'")" = "$marker" ] \
+      || die "$ref's database lacks its disposable-environment marker. Refusing."
+  fi
+}
+
+sql() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
+
+# --------------------------------------------------------- Management API ---
+
+api_base=${SUPABASE_MANAGEMENT_API:-https://api.supabase.com}
+# Only the real API, or a loopback stand-in for tests.
+[[ $api_base = https://api.supabase.com || $api_base =~ ^http://127\.0\.0\.1:[0-9]+$ ]] \
+  || die "SUPABASE_MANAGEMENT_API must be https://api.supabase.com"
+
+workspace=$(mktemp -d)
+chmod 700 "$workspace"
+# Keeps the exit status: a failure must never read as success.
+trap 'status=$?; rm -rf "$workspace"; exit $status' EXIT
+
+# api METHOD [BODY_FILE]: the project's Auth config endpoint.
+api() {
+  local method=$1 body=${2:-} status
+  [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die 'Set SUPABASE_ACCESS_TOKEN (a Supabase personal access token)'
+  [ -z "$local_env" ] || die 'Local stacks take their Auth settings from scripts/db/access-db.sh'
+  # The token goes in a private header file, never on the command line.
+  printf 'Authorization: Bearer %s\n' "$SUPABASE_ACCESS_TOKEN" > "$workspace/auth-header"
+  status=$(curl -sS -o "$workspace/response.json" -w '%{http_code}' -X "$method" \
+    -H "@$workspace/auth-header" -H 'Content-Type: application/json' \
+    ${body:+--data-binary "@$body"} "$api_base/v1/projects/$ref/config/auth") || die "Management API unreachable"
+  [[ $status =~ ^2 ]] || die "Management API answered $status for $method config/auth"
+}
+
+auth_check() {
+  api GET
+  if node scripts/db/auth-config.mjs diff "$config_file" "$workspace/response.json"; then
+    note "Auth settings of $ref match $config_file."
+  else
+    die "Auth settings of $ref differ from $config_file (keys above). Run auth-apply."
+  fi
+}
+
+auth_apply() {
+  node scripts/db/auth-config.mjs desired "$config_file" > "$workspace/desired.json"
+  if [ "$(jq -r '.smtp != null' <<< "$config")" = true ]; then
+    if [ -n "${ACCESS_SMTP_PASSWORD:-}" ]; then
+      jq --rawfile p <(printf '%s' "$ACCESS_SMTP_PASSWORD") '. + {smtp_pass: $p}' "$workspace/desired.json" > "$workspace/body.json"
+    else
+      api GET
+      [ -n "$(jq -r '.smtp_host // empty' "$workspace/response.json")" ] \
+        || die 'First SMTP setup: set ACCESS_SMTP_PASSWORD'
+      note 'ACCESS_SMTP_PASSWORD not set: keeping the SMTP password already configured.'
+      cp "$workspace/desired.json" "$workspace/body.json"
+    fi
+  else
+    cp "$workspace/desired.json" "$workspace/body.json"
+  fi
+  api PATCH "$workspace/body.json"
+  note "Applied the Auth settings of $config_file to $ref."
+  auth_check
+}
+
+# --------------------------------------------------------------- commands ---
+
+case $command in
+  plan)
+    connect
+    if has_ledger; then ledger_report; else require_empty_or_ledger; echo 'empty: not provisioned'; fi
+    pending=$(if has_ledger; then pending_plan; else bash scripts/db/install-plan.sh; fi)
+    if [ -z "$pending" ]; then echo 'Access is up to date.'; else echo 'To apply:'; printf '  %s\n' $pending; fi ;;
+  status)
+    connect
+    has_ledger || { echo "$ref: not provisioned"; exit 0; }
+    ledger_report
+    sql -At -F' ' -c "SELECT key, CASE WHEN is_active THEN 'active' ELSE 'inactive' END, COALESCE(url, '(no url)')
+      FROM public.connected_apps ORDER BY sort_order, key" ;;
+  verify)
+    connect
+    require_installed
+    note 'Ledger matches the install plan and every applied file is unchanged.'
+    ledger_report
+    security_check ;;
+  provision) connect; install_access "$access_url" ;;
+  register)
+    # The Rhino profile carries Rhino's addresses: never a customer's.
+    [ "$target" != rhino ] || [ -n "$local_env" ] || die 'The rhino profile is for Rhino only. Register modules with their own files.'
+    connect; register_target "$target" ;;
+  first-admin) connect; bootstrap_admin "$email" "$user_id" ;;
+  activate) connect; set_app_active "$target" true "$app_url" ;;
+  deactivate) connect; set_app_active "$target" false ;;
+  auth-check) auth_check ;;
+  auth-apply) auth_apply ;;
+esac

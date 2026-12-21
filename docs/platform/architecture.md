@@ -36,7 +36,8 @@ customer Supabase project (one per customer)
 - **Access database module.** `supabase/baseline/access.sql` (the clean baseline), the migrations after its cut-off (`supabase/migrations/2026122100…`), and the manifest `supabase/module.json`. See [database ownership](database-ownership.md).
 - **Authorization contract.** A small set of functions every app calls with the signed-in user's JWT. Defined in [authorization contract](authorization-contract.md).
 - **Registration API.** Owner-only functions with which an app's own migration registers its application row, permissions and default role grants. See [module registration](module-registration.md).
-- **Provisioner.** `scripts/db/access-db.sh` installs Access into a disposable local Supabase stack, records each file in a ledger and refuses unsafe targets. The Phase 1C platform provisioner is expected to reuse the same files, plan (`scripts/db/install-plan.sh`) and ledger format. See [standalone provisioning](standalone-provisioning.md).
+- **Provisioner.** `scripts/db/access-db.sh` installs Access into a disposable local Supabase stack, records each file in a ledger and refuses unsafe targets. The Phase 1C platform provisioner reuses the same files, plan (`scripts/db/install-plan.sh`) and ledger. See [standalone provisioning](standalone-provisioning.md).
+- **Provisioning ledger contract.** `supabase/module.json` publishes the ledger's canonical SQL (`provisioningLedger`, version 1: `supabase/provisioning/platform-migrations.sql`). Every provisioner, here and in other repositories, uses that file. See [Phase 1C hand-off](phase-1c-handoff.md).
 - **Access web app.** The Next.js app in this repository: user and role administration, overrides, audit viewer and launcher. It talks to the database only through the user's session (RLS) and, for Auth Admin operations, the service role on the server.
 
 ## Data flow for an authorization decision
@@ -56,5 +57,5 @@ customer Supabase project (one per customer)
 |---|---|---|
 | 1A | Standalone Access database foundation, module contracts, Stock contract, local provisioning, tests | This work |
 | 1B | Stock database module (consumes the contract; rhino-stock already has work in progress against it) | Next. See [Phase 1B hand-off](phase-1b-handoff.md) |
-| 1C | Provisioning of customer projects (reuses the Access plan, ledger and registration API) | Later |
+| 1C | Provisioning of customer projects (reuses the Access plan, ledger and registration API) | In brilliant-platform-database. Access's side: [Phase 1C hand-off](phase-1c-handoff.md) |
 | 2–5 | Other modules, onboarding, billing, consolidation | Later |
