@@ -31,7 +31,7 @@ Classes:
 | Admin RPCs and internals (see [ownership](database-ownership.md)) | 2 | yes | Exact EXECUTE grants checked by `tests/security.sql` |
 | Guard, audit and stamp triggers; `complete_access_removal` on `auth.users` | 2 | yes | |
 | Registration API and first-admin bootstrap (`20261221000000`) | 2 | yes | Owner-only |
-| `private.platform_migrations` | 2 | yes (provisioner) | Not in the Rhino project; Path B has no ledger |
+| `private.platform_migrations` | 2 | yes (provisioner) | Defined in `supabase/provisioning/platform-migrations.sql`. Not in the Rhino project; Path B has no ledger |
 | Rhino apps (catalog, landing_catalog, origin, plan, code, stock) + 32 permissions + their grants (`001`, `007`) | 3 / 4 | no | Opt-in Rhino profile `supabase/registrations/rhino.sql` |
 | Production URLs `*.app.rhinoautoglass.mx` (`014`) | 4 | no | In the Rhino profile only |
 | Stock's later permissions (approve, print, scan, manage) and grants | 3 | no | Stock's own registration ([Phase 1B](phase-1b-handoff.md)) |
@@ -50,9 +50,9 @@ Classes:
 |---|---|---|---|
 | `@rhino-automotive-glass/auth-ui` (screens, callback, proxy, cookie options) | 4 (shared package) | Works; Spanish copy and Rhino styling | Branding out of scope |
 | `getAuthCookieOptions(host)`: zone cookie on `*.app.rhinoautoglass.mx` only | 4 | Host-only cookie elsewhere; no leak | Cookie domains out of scope |
-| `INVITE_APP_URL = https://code.app.rhinoautoglass.mx` (`app/lib/auth/siteUrl.ts`) | 4 | Invites would ask for Rhino Code's callback. A customer project that does not list it in its Redirect URLs falls back to its own Site URL, so tokens stay with the customer, but the invite flow is Rhino-shaped. | Invite redirect redesign: out of scope, **must be done before the first customer deployment** |
+| Invite landing app (`INVITE_APP_URL`, `app/lib/auth/siteUrl.ts`) | 3 | Unset: invitations land in this installation's own `/auth/callback` (integration-tested end to end). Rhino sets it to Rhino Code. | Resolved after Phase 1A |
 | `next.config.ts` redirect from `rhino-access.vercel.app` | 4 | Inert: matches that host only | Rhino deployment |
-| UI copy "Rhino Access", "Every Rhino app you have access to" | 4 | Cosmetic | Branding out of scope |
+| Name, logo, footer, sign-in background (`app/lib/branding.ts`) | 3 | Unset: neutral "Access". Rhino selects `NEXT_PUBLIC_BRAND_PROFILE=rhino`; customers set `NEXT_PUBLIC_BRAND_*` | Resolved after Phase 1A |
 | `AppIcon` icons keyed by Rhino app keys | 3 | Unknown keys get the generic icon | |
 | Launcher (`getLauncherApps`, `/api/me/permissions`) | 2 | **Fixed in 1A**: only registered and active apps get cards. Before, a deactivated app reappeared through the permission fallback, and a registry read error showed every app | |
 | `/api/admin/apps` fallback for unregistered apps | 2 | Shown as inactive (fallback metadata is never active) | |

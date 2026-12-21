@@ -11,7 +11,7 @@ supabase/baseline/access.sql                                     new installatio
 supabase/migrations/20261221000000_… and later                    BOTH paths
 ```
 
-- **Path A (new installation):** baseline, then every migration numbered after the cut-off (`scripts/db/install-plan.sh`), each recorded in `private.platform_migrations` with its sha256.
+- **Path A (new installation):** baseline, then every migration numbered after the cut-off (`scripts/db/install-plan.sh`), each recorded in `private.platform_migrations` with its sha256. The ledger's own SQL (`supabase/provisioning/platform-migrations.sql`) is not a migration: it is not in the plan and never recorded.
 - **Path B (Rhino):** history is already applied. Later migrations are applied by hand, unchanged.
 
 A later migration is written once and must work on both: on a clean installation and on Rhino's production shape. Write it defensively (`CREATE OR REPLACE`, explicit `REVOKE`/`GRANT`, no dependency on objects only one path has), with exactly one `BEGIN;` line and one `COMMIT;` line, which the provisioner requires.
@@ -42,6 +42,7 @@ The same snapshot, run read-only against production, found the drift listed in [
 3. Never apply the baseline, the stand-ins, the Rhino profile or a test fixture to Rhino.
 4. Keep `tests/schema-equivalence.allow` minimal. A new entry needs a reason a reviewer can verify.
 5. Module migrations (Stock, …) live in their own repositories and ledgers (`module = <app key>`).
+6. Never edit `supabase/provisioning/platform-migrations.sql` in place. Other repositories pin it; a change to the table is a new contract version ([Phase 1C hand-off](phase-1c-handoff.md#10-changing-the-contract)).
 
 ## Moving the cut-off later (re-baselining)
 

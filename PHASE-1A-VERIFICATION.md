@@ -87,9 +87,9 @@ Add `-- --env b` for the second environment (ports 574xx).
 
 | Suite | Expected |
 |---|---|
-| `npm test` | 29 tests, 29 pass |
-| `npm run test:db` | Every section prints "passed"; "401 facts compared, 27 reviewed differences, 9 allowlist entries"; "137 grants equal to production"; "All database suites passed." |
-| `npm run test:integration` | 22 tests, 22 pass |
+| `npm test` | 62 tests, 62 pass (29 at Phase 1A; 21 for hosted provisioning, invites and branding; 12 for the ledger contract) |
+| `npm run test:db` | Every section prints "passed"; "401 facts compared, 27 reviewed differences, 9 allowlist entries"; "137 grants equal to production"; "All database suites passed."; "All provisioning ledger checks passed." |
+| `npm run test:integration` | "Both install paths produced the same schema (229 facts)."; 25 tests, 25 pass |
 | `npm run test:security` | "Security invariants: … passed." |
 | tsc, lint, build | exit 0 |
 
@@ -167,12 +167,12 @@ rhino-stock's uncommitted Phase 1B files `supabase/module/checks/access-contract
 
 ## 8. Known limitations
 
-- **L1 — Invite redirect.** `INVITE_APP_URL` points invites at Rhino Code. On a non-Rhino project, Supabase ignores the unlisted redirect and uses the project's Site URL, so the invite link does not reach `/auth/callback` unless the Site URL is set to it. The invite redesign was out of scope; it is needed before a customer deployment.
-- **L2 — Rhino branding** (auth-ui copy, "Rhino Access" titles, cookie zone helper) is unchanged and out of scope; it is inert or cosmetic elsewhere.
+- **L1 — Invite redirect** (resolved after Phase 1A: `INVITE_APP_URL` is now configuration and defaults to the installation's own callback; see `docs/platform/customer-installation.md`). `INVITE_APP_URL` pointed invites at Rhino Code. On a non-Rhino project, Supabase ignores the unlisted redirect and uses the project's Site URL, so the invite link does not reach `/auth/callback` unless the Site URL is set to it. The invite redesign was out of scope; it is needed before a customer deployment.
+- **L2 — Rhino branding.** Resolved after Phase 1A for the app (name, logo, footer, sign-in background: `app/lib/branding.ts`, neutral by default). auth-ui's Spanish copy and its cookie-zone helper are unchanged; they are inert or cosmetic outside Rhino.
 - **L3 — Access's `tests/security.sql`** rejects any unreviewed function in `public`/`private`. A combined Access + module installation needs the module's own security check for its objects.
 - **L4 — Registration files re-run.** `access_grant_role_permissions` is additive on every run. Grant changes belong in versioned, ledger-tracked module migrations (documented).
 - **L5 — The build left in `.next`** was made against local stack A. Run `npm run build` again with real values before `npm start`; Vercel builds independently.
-- **L6 — Local only.** No hosted customer project was provisioned (Phase 1C). The local stacks use the same Supabase images.
+- **L6 — Local only.** No hosted customer project was provisioned (Phase 1C; the hosted provisioner `scripts/db/access-hosted.sh` now exists and is tested against local stacks). The local stacks use the same Supabase images.
 - The ChatGPT architecture link in the brief could not be read (sign-in required); the brief's restated decisions were followed.
 
 ## 9. Unresolved production concerns
@@ -194,3 +194,31 @@ Details are in `docs/platform/production-compatibility.md`. Nothing here was cha
 5. Try the guards from §6.3. All should refuse without changing anything.
 6. Optional, read-only: `supabase db query --remote --read-only -f tests/schema-snapshot.sql` and compare with §6.8. Never run `db push`, `migration repair`, the baseline, the bootstrap stand-ins or `supabase/registrations/rhino.sql` against production.
 7. Clean up: `npm run db:stop` and `npm run db:stop -- --env b`. `.supabase-local/` holds only local keys and can be deleted after stopping.
+
+## 11. Provisioning ledger contract (Phase 1C, 2026-12-20)
+
+An independent retest found that moving the ledger SQL from `scripts/db/access-db.sh` to `scripts/db/lib/install.sh` broke its consumers: brilliant-platform-database failed with `Access ledger contract changed`, and rhino-stock's test harness silently installed without the shared ledger. Access now publishes the ledger as a versioned contract. Rules, fingerprint and consumer changes: `docs/platform/phase-1c-handoff.md`.
+
+**What changed.** `supabase/provisioning/platform-migrations.sql` is the only definition (statements byte-identical to `3f107aa`). `supabase/module.json` publishes it as `provisioningLedger`. `scripts/db/ledger-contract.mjs` checks it before `lib/install.sh` runs it, for both provisioners. `scripts/db/distribution.sh` lists or copies a standalone distribution. `install-plan.sh`, `emit-install.sh`, the baseline and every migration are unchanged.
+
+**A defect fixed on the way.** `verify`, `register`, `first-admin`, `activate` and `deactivate` accepted an installation whose applied file had been edited, or whose ledger held an unknown version: the refusal was printed inside a command substitution and then ignored. `verify` even reported "every applied file is unchanged". `provision` always refused correctly. The defect was already in `3f107aa`.
+
+| Required check | Covered by |
+|---|---|
+| Manifest contract; canonical SQL valid; unsupported version; unsafe path; missing file | `tests/ledger-contract.test.ts`; the refusals again through the real installer in `tests/provisioning-ledger.sh` |
+| Empty database provisioned; Access-only has no Stock object | `tests/provisioning-ledger.sh` with `tests/baseline.sql`; integration |
+| Earlier ledger-aware installation upgraded | `tests/provisioning-ledger.sh` |
+| Repeated initialization keeps Access, Stock and other modules' records | `tests/provisioning-ledger.sh` (whole rows, `applied_at` included) |
+| Failed migration or failed record rolls both back | `tests/provisioning-ledger.sh` |
+| Authorization and security invariants | `tests/security.sql` in every suite; `npm run test:security`; integration |
+| Install plan and `emit-install.sh` output unchanged | `tests/ledger-contract.test.ts` |
+| Clean distribution complete | `tests/ledger-contract.test.ts`; integration installs environment b from one |
+
+Results: `npm test` 62/62; `npm run test:db` passed; `npm run test:integration` 25/25 with identical schemas from both install paths (229 facts); `npm run test:security`, `tsc`, `lint` and `build` passed. Mutation checks (temporary copies): a ledger initialization that is not atomic, a record written outside the migration's transaction, and a missing contract check each fail `tests/provisioning-ledger.sh`.
+
+**Consumers, in patched copies outside their repositories** (Stock `c347c1c`, Platform `6d8042a`; new disposable stacks, removed afterwards; this work modified neither repository):
+
+- Platform, only repinned: 50 of 51 tests, `Access ledger contract changed`. With the patch from the hand-off: type check and 51 of 51 tests, `test:clean`, and the live `integration` suite passed. Its three catalog hashes equal those of the earlier independent run (`161ba30d8fbf` Access only, `37f028684ab1` standalone, `f4b29b284b66` Rhino-compatible). The live `isolation` suite and `test:clean:live` were not run.
+- Stock, harness patched, installer unmodified: a clean rebuild and its verification and security checks passed, with 2 Access and 3 Stock records in the shared ledger. With the ledger file removed from a copy of Access, the harness stopped instead of installing without it.
+
+**Still open.** Both consumers need the changes in the hand-off, and Platform needs a reviewed repin. Until then Platform cannot build an Access installation from this branch, and Stock's harness installs without the shared ledger. No hosted project was used.

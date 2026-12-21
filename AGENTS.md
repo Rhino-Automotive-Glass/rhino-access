@@ -19,6 +19,9 @@ Rhino Access is the centralized User & Permission Management hub for the Rhino a
 - `npm run lint` — Run ESLint
 - `npm test`, `npm run test:db`, `npm run test:integration`, `npm run test:security` — see CLAUDE.md
 - `npm run db:*` — disposable local Access installations (`scripts/db/access-db.sh`); see `docs/platform/standalone-provisioning.md`
+- `npm run db:hosted` — hosted customer installations (`scripts/db/access-hosted.sh`); see `docs/platform/customer-installation.md`
+
+The shared migration ledger is defined only in `supabase/provisioning/platform-migrations.sql` (contract `provisioningLedger` in `supabase/module.json`); read `docs/platform/phase-1c-handoff.md` before touching it or `scripts/db/`.
 
 Standalone installation docs: `docs/platform/`. Phase 1A verification: `PHASE-1A-VERIFICATION.md`.
 

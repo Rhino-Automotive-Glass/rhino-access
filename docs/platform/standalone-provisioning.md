@@ -21,6 +21,8 @@ access|20261220002000|supabase/baseline/access.sql
 access|20261221000000|supabase/migrations/20261221000000_access_module_registry.sql
 ```
 
+The shared ledger comes first and is not part of the plan. Its only definition is `supabase/provisioning/platform-migrations.sql`, published by `supabase/module.json` as `provisioningLedger`. The provisioners check that contract (`scripts/db/ledger-contract.mjs`: version, table, path, content) before the first change, then run the file in one transaction if the ledger does not exist. Rules for other repositories: [Phase 1C hand-off](phase-1c-handoff.md).
+
 The result is the Access core only: 7 tables in `public`, 1 in `private` (plus the ledger), 32 functions, 23 RLS policies, 9 triggers, 6 roles, the 4 `access.*` permissions, 6 role grants and one application row (`access`). There are no users, assignments, overrides or audit rows. `tests/baseline.sql` checks exactly that, in Docker and against a real stack.
 
 ## Local disposable environments
@@ -71,7 +73,8 @@ The runner (`scripts/db/access-db.sh`) never accepts a database URL. It reaches 
 | Database marker | the database comment is not `rhino-access disposable local environment rhino-access-local-<env>` (set once, at first start) |
 | Port check at start | a port of the environment is already in use by something else |
 | Empty target | there is no ledger and any table exists in `public`/`private`; nothing is changed |
-| Ledger integrity | an applied file changed (sha256), is unknown to the plan, or follows a skipped one |
+| Ledger contract | `provisioningLedger` in `supabase/module.json` is missing or has another version or table, or its file is missing, empty, linked, outside the module directory, or not a plain ledger fragment. Checked before `rebuild` destroys anything |
+| Ledger integrity | an applied file changed (sha256), is unknown to the plan, or follows a skipped one. Checked by `provision`, `verify`, `register`, `first-admin`, `activate` and `deactivate` |
 | File shape | a file lacks exactly one `BEGIN;` line and one `COMMIT;` line |
 
 `rebuild` and `stop --no-backup` act only on the project id written into the generated `config.toml` and check the marker first when the stack is running. Other local Supabase stacks (other projects) are never stopped or touched.
@@ -84,15 +87,14 @@ The runner (`scripts/db/access-db.sh`) never accepts a database URL. It reaches 
 - Two builds produce identical catalog snapshots (`tests/database.sh`, "Rebuild determinism").
 - Registrations are create-only and may run again; the ledger keeps the latest checksum (`registration:<file>` / `profile:<name>`).
 
-## Production provisioning (Phase 1C)
+## Distribution
 
-For a hosted customer project the same plan applies, through the Phase 1C provisioner:
+`bash scripts/db/distribution.sh` lists every file that provisioning needs. `bash scripts/db/distribution.sh <empty directory>` copies them, and the copy provisions on its own: no Git history, `node_modules` or app code. It covers `access-hosted.sh` and every `access-db.sh` command except `integration`, which runs this repository's test suite. The list and its reasons: [Phase 1C hand-off](phase-1c-handoff.md#9-files-a-standalone-distribution-needs).
 
-1. Create the Supabase project. Set Auth: sign-ups off, Site URL and Redirect URLs for the customer's own domains, email templates using `{{ .RedirectTo }}`.
-2. Apply the plan in order as the database owner, one transaction per file, with the ledger row inside the transaction (as `apply_file` does).
-3. Set Access's URL: `SELECT private.access_set_app_url('access', 'https://…');`
-4. Install modules (each checks the Access contract, then registers).
-5. Create the first administrator: see [first administrator](first-administrator.md).
-6. Run `tests/security.sql` (read-only) against the project.
+An installation without the ledger is still possible, on purpose only: `scripts/db/emit-install.sh` prints the plan as one stream.
+
+## Hosted customer projects
+
+`scripts/db/access-hosted.sh` (`npm run db:hosted`) applies the same plan, with the same ledger code (`scripts/db/lib/install.sh`), to a hosted customer project. It also sets the project's Auth settings from an installation file. Runbook: [customer installation](customer-installation.md).
 
 Never apply the baseline, the bootstrap stand-ins or the Rhino profile to the existing Rhino project: that is [Path B](production-compatibility.md).
