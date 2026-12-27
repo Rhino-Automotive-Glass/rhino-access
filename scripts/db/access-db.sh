@@ -6,6 +6,10 @@
 #   access-db.sh <command> [--env a|b] [options]
 #
 #   start        Create the environment's config (once) and start its stack.
+#                Auth's Site URL and allowed callback are --access-url (default
+#                ACCESS_APP_URL, else http://localhost:3000); --stock-url URL
+#                (or ACCESS_STOCK_URL) also allows that Stock's callback.
+#                Both must be http://localhost:<port>. A restart keeps data.
 #   stop         Stop the stack and keep its data.
 #   status       Show whether it runs and what the ledger holds.
 #   provision    Install Access (baseline + later migrations), idempotently.
@@ -24,7 +28,8 @@
 #   snapshot     Print the schema and registry snapshot.
 #   rebuild      Destroy this environment's data and provision it again.
 #   psql         Open psql in the environment's database container.
-#   env          Print the environment's API URL and keys as shell exports.
+#   env          Print the environment's app identity, API URL and keys as
+#                shell exports (eval "$(... env)" && npm run dev).
 #   integration  Rebuild a and b, then run tests/integration against them.
 #
 # It never takes a database URL: every statement goes through `docker exec`
@@ -42,16 +47,18 @@ note() { printf '%s\n' "$*" >&2; }
 . scripts/db/lib/install.sh
 
 command=${1:-}
-[ -n "$command" ] || { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+[ -n "$command" ] || { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 shift
 
 env_name=${ACCESS_ENV:-a}
 access_url=${ACCESS_APP_URL:-http://localhost:3000}
+stock_url=${ACCESS_STOCK_URL:-}
 email='' user_id='' password='' target='' app_url=''
 while [ $# -gt 0 ]; do
   case $1 in
     --env) env_name=${2:?--env needs a value}; shift 2 ;;
     --access-url) access_url=${2:?--access-url needs a value}; shift 2 ;;
+    --stock-url) stock_url=${2:?--stock-url needs a value}; shift 2 ;;
     --email) email=${2:?--email needs a value}; shift 2 ;;
     --user-id) user_id=${2:?--user-id needs a value}; shift 2 ;;
     --password) password=${2:?--password needs a value}; shift 2 ;;
@@ -80,7 +87,19 @@ configure_env "$env_name"
 
 # ---------------------------------------------------------------- stack ---
 
+# A disposable stack only ever trusts loopback app origins.
+local_origin() {
+  [[ $1 =~ ^http://localhost:[1-9][0-9]{0,4}$ ]] || die "$2 must be http://localhost:<port> for a disposable stack, not '$1'"
+}
+
 write_config() {
+  local_origin "$access_url" 'Access URL'
+  local redirects="\"$access_url/auth/callback\""
+  if [ -n "$stock_url" ]; then
+    local_origin "$stock_url" 'Stock URL'
+    [ "$stock_url" != "$access_url" ] || die 'Stock URL must differ from the Access URL'
+    redirects="$redirects, \"$stock_url/auth/callback\""
+  fi
   mkdir -p "$workdir/supabase"
   chmod 700 "$ROOT/.supabase-local" "$workdir"
   # Per-environment secrets, generated once, never committed (.gitignore).
@@ -145,8 +164,8 @@ port = $analytics_port
 
 [auth]
 enabled = true
-site_url = "http://localhost:3000"
-additional_redirect_urls = ["http://localhost:3000/auth/callback"]
+site_url = "$access_url"
+additional_redirect_urls = [$redirects]
 jwt_expiry = 3600
 jwt_secret = "$(cat "$workdir/jwt_secret")"
 signing_keys_path = "./signing_keys.json"
@@ -368,6 +387,16 @@ case $command in
   psql) require_marker; docker exec -it "$container" psql -U postgres -d postgres ;;
   env)
     require_marker
+    # The app identity matches the Auth URLs the stack was started with:
+    # customer local-<env>, Access on the Site URL, Stock when its callback is allowed.
+    site=$(sed -n 's/^site_url = "\(.*\)"$/\1/p' "$workdir/supabase/config.toml")
+    stock=$(sed -n 's/^additional_redirect_urls = \[.*, "\(http:[^"]*\)\/auth\/callback"\]$/\1/p' "$workdir/supabase/config.toml")
+    local_origin "$site" 'Site URL'
+    printf 'export NEXT_PUBLIC_CUSTOMER_ID=%q\n' "local-$env_name"
+    printf 'export NEXT_PUBLIC_SITE_URL=%q\n' "$site"
+    printf 'export NEXT_PUBLIC_ACCESS_URL=%q\n' "$site"
+    if [ -n "$stock" ]; then printf 'export NEXT_PUBLIC_STOCK_URL=%q\n' "$stock"; else printf 'unset NEXT_PUBLIC_STOCK_URL\n'; fi
+    printf 'unset NEXT_PUBLIC_AUTH_COOKIE_MODE NEXT_PUBLIC_AUTH_COOKIE_DOMAIN INVITE_APP_URL\n'
     printf 'export NEXT_PUBLIC_SUPABASE_URL=%q\n' "$(status_value API_URL)"
     printf 'export NEXT_PUBLIC_SUPABASE_ANON_KEY=%q\n' "$(status_value ANON_KEY)"
     printf 'export SUPABASE_SERVICE_ROLE_KEY=%q\n' "$(status_value SERVICE_ROLE_KEY)" ;;
@@ -384,8 +413,13 @@ case $command in
     dist=$(mktemp -d)
     trap 'status=$?; rm -rf "$dist"; exit $status' EXIT
     bash scripts/db/distribution.sh "$dist"
+    # a: Access only. b: Access and Stock (its callback is allowed too).
+    # tests/integration/helpers.ts holds the matching app identities.
+    access_url=http://localhost:3000
     for e in a b; do
-      configure_env "$e"; destroy; start
+      configure_env "$e"; destroy
+      if [ "$e" = b ]; then stock_url=http://localhost:3001; else stock_url=''; fi
+      start
       owner_password=$(openssl rand -base64 18)
       if [ "$e" = a ]; then
         provision

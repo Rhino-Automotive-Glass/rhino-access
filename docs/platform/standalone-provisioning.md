@@ -31,7 +31,7 @@ Two environments exist: `a` (ports 57320–57329, 57383) and `b` (57420–57429,
 
 - its own database volume, Auth server, Mailpit, PostgREST and Kong (Studio, Storage, Realtime, Edge Functions, analytics and the pooler are not started)
 - its own **ES256 signing key** and **JWT secret**, generated at first start and kept in `.supabase-local/<env>/` (git-ignored, mode 600), so sessions and API keys of one environment are rejected by the other
-- Auth with sign-up disabled, Site URL `http://localhost:3000`
+- Auth with sign-up disabled, Site URL and allowed callback from `--access-url` (default `http://localhost:3000`), plus `<--stock-url>/auth/callback` when `--stock-url` (or `ACCESS_STOCK_URL`) is given at `db:start`/`db:rebuild`. Only `http://localhost:<port>` is accepted. A restart with other URLs keeps the data
 
 ```sh
 npm run db:start                        # environment a; add -- --env b for b
@@ -44,13 +44,13 @@ npm run db:register -- path/to/module.sql   # a module's registration file
 npm run db:seed:test                    # synthetic: demo module + seed-*@example.test accounts
 npm run db:rebuild                      # destroy this environment's data, start, provision
 npm run db:stop                         # stop, keep data
-bash scripts/db/access-db.sh env        # API URL and keys as shell exports, for `npm run dev`
+bash scripts/db/access-db.sh env        # app identity (local-<env>), API URL and keys as shell exports
 bash scripts/db/access-db.sh activate stock --url https://stock.example.test
 bash scripts/db/access-db.sh deactivate stock
 bash scripts/db/access-db.sh psql
 ```
 
-`--access-url URL` (or `ACCESS_APP_URL`) on `db:provision` sets Access's own launcher URL; the default is `http://localhost:3000`. Seeding is separate from provisioning: `db:provision` never creates accounts or test data.
+`--access-url URL` (or `ACCESS_APP_URL`) on `db:provision` sets Access's own launcher URL, and on `db:start` the Auth Site URL; the default is `http://localhost:3000`. Seeding is separate from provisioning: `db:provision` never creates accounts or test data.
 
 To run the Access app against environment `a`:
 
@@ -58,7 +58,7 @@ To run the Access app against environment `a`:
 eval "$(bash scripts/db/access-db.sh env)" && npm run dev
 ```
 
-Exported variables override `.env.local`, which points at the shared production project and must not be used for local testing.
+`env` also prints the Phase 2 identity the build needs (`NEXT_PUBLIC_CUSTOMER_ID=local-<env>`, `NEXT_PUBLIC_SITE_URL`/`NEXT_PUBLIC_ACCESS_URL` = the stack's Site URL, `NEXT_PUBLIC_STOCK_URL` when its callback is allowed) and unsets the cookie-mode and invite variables. Exported variables override `.env.local`, which points at the shared production project and must not be used for local testing; a variable that `env` does not set (a brand, for instance) can still come from `.env.local`. For a build that reads nothing from `.env.local`, use the local test entry point (`npm run test:app`, see [Access deployment](access-deployment.md)).
 
 ## Safety guards
 

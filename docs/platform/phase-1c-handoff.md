@@ -98,6 +98,8 @@ The last kind is the only one whose record is updated. The platform refuses unkn
 
 ## 8. What each consumer must change
 
+**Both changes have landed (checked 2026-12-26).** brilliant-platform-database reads the contract since `d1df2de` and pins rhino-access `f1372c2`, ledger file sha256 included, in `development.lock.json` and `release.lock.json` (merged in `7a588d0`). rhino-stock's harness reads it through `tests/standalone/access-contract.mjs` since `b54a26c`. The rest of this section records what each needed.
+
 This work modified neither repository. Both changes below were tested in copies outside them, made from Stock `c347c1c` and Platform `6d8042a` (see `PHASE-1A-VERIFICATION.md`, §11).
 
 ### brilliant-platform-database
@@ -133,7 +135,7 @@ Then:
 
 ### rhino-stock
 
-On 2026-12-20 rhino-stock's working tree already held an uncommitted reader of this contract, `tests/standalone/access-contract.mjs`, which accepts the published files. If that lands, the change below is not needed. It is the smallest equivalent, against `c347c1c`.
+rhino-stock adopted its own reader of this contract, `tests/standalone/access-contract.mjs` (merged in `b54a26c`), so the change below was not needed. It was the smallest equivalent, against `c347c1c`.
 
 Only the test harness, `tests/standalone/env.sh` (`install_access`), is affected. The installer `scripts/stock-db.sh` works unchanged: it only asks whether the table exists. At `c347c1c` the harness finds no SQL in `access-db.sh` and **silently installs without the ledger**. Replace the `sed` extraction and the `if [ -z "$ledger" ] …` block, up to and including `q -o /dev/null <<<"$ledger"`, with:
 

@@ -1,24 +1,21 @@
 import type { CSSProperties } from 'react';
 import AppIcon from './AppIcon';
-import { accentFromColorClass } from '@/app/lib/launcher/apps';
-import { formatAppName, safeExternalUrl } from '@/app/lib/rbac/permissions';
-import type { ConnectedApp } from '@/app/lib/rbac/types';
+import { accentFromColorClass, type LauncherApp } from '@/app/lib/launcher/apps';
+import { formatAppName } from '@/app/lib/rbac/permissions';
 
 /**
  * A launcher card (rhino-launcher's design) for one app the user can use.
- * Opens the app in a new tab. With no usable URL in connected_apps it renders
- * as a plain, non-clickable card instead of a dead link.
+ * Opens the app in a new tab, at the URL getLauncherApps trusted for this
+ * installation. Without one it renders as a plain, non-clickable card instead
+ * of a dead or foreign link.
  */
 export default function AppCard({
-  app,
-  actions,
+  entry: { app, actions, href, unavailable },
   index,
 }: {
-  app: ConnectedApp;
-  actions: string[];
+  entry: LauncherApp;
   index: number;
 }) {
-  const href = safeExternalUrl(app.url);
   const accent = accentFromColorClass(app.color);
   const style = {
     animationDelay: `${index * 0.09}s`,
@@ -61,7 +58,11 @@ export default function AppCard({
           {href ? (
             actions.map(formatAppName).join(' · ')
           ) : (
-            <span className="text-amber-300/80">Link not set up yet. Ask an administrator.</span>
+            <span className="text-amber-300/80">
+              {unavailable === 'untrusted-url'
+                ? 'Its address is not part of this installation. Ask an administrator.'
+                : 'Link not set up yet. Ask an administrator.'}
+            </span>
           )}
         </p>
       </div>

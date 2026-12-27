@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies, headers } from 'next/headers'
 import { getAuthCookieOptions } from '@rhino-automotive-glass/auth-ui/server'
+import { getInstallation } from '@/app/lib/installation'
 
 export async function createClient() {
   const cookieStore = await cookies()
@@ -10,8 +11,10 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
-      // Shared by every Rhino app on *.app.rhinoautoglass.mx, host-only elsewhere.
-      cookieOptions: getAuthCookieOptions(host),
+      // The installation's cookie name and scope. In deployment mode this
+      // throws for a host that is not this app's site (the proxy has already
+      // answered 400 to such requests); Rhino keeps its shared zone cookie.
+      cookieOptions: getAuthCookieOptions(host, getInstallation().deployment),
       cookies: {
         getAll() {
           return cookieStore.getAll()

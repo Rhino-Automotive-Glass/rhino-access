@@ -14,13 +14,15 @@ Secrets only ever go in environment variables. Keep them out of shell history (f
 
 ## 1. The installation file
 
-One JSON file per customer, kept with the customer's operations records, not in this public repository. Template: `tests/fixtures/installations/example.json`.
+One JSON file per customer, kept with the customer's operations records, not in this public repository. Template: `tests/fixtures/installations/customer-example.json` (Phase 2; `example.json` is the Phase 1 form, still accepted).
 
 ```json
 {
   "project_ref": "abcdefghijklmnopqrst",
+  "customer_id": "customer",
   "product_name": "Customer Access",
   "access_url": "https://access.customer.com",
+  "stock_url": "https://stock.customer.com",
   "redirect_urls": [
     "https://access.customer.com/auth/callback",
     "https://stock.customer.com/auth/callback"
@@ -38,6 +40,10 @@ One JSON file per customer, kept with the customer's operations records, not in 
 - an allowlist without Access's own callback
 - a missing `smtp` section
 - an SMTP password in the file
+- with `customer_id` (the apps' `NEXT_PUBLIC_CUSTOMER_ID`, never `rhino`): any allowlist entry other than the callbacks of `access_url` and, if set, `stock_url`
+- a `stock_url` equal to `access_url`, with a path, or without its callback in the allowlist
+
+`customer_id` and `stock_url` are optional for compatibility, but every Phase 2 deployment needs `customer_id`: `node scripts/db/auth-config.mjs app-env <file> [access|stock]` prints the non-secret build settings of each app from it (see [Access deployment](access-deployment.md)). Leave `stock_url` out when the customer has no Stock.
 
 ## 2. Auth settings
 
@@ -85,13 +91,18 @@ A new Vercel project from this repository, with its own domain (`access_url`). E
 
 | Variable | Value |
 |---|---|
+| `NEXT_PUBLIC_CUSTOMER_ID` | `customer_id` |
+| `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_ACCESS_URL` | `access_url` (both required) |
+| `NEXT_PUBLIC_STOCK_URL` | `stock_url`, only when the customer has Stock |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | the customer project's |
-| `NEXT_PUBLIC_SITE_URL` | `access_url` (optional on Vercel) |
 | `NPM_TOKEN` | GitHub token with `read:packages` (auth-ui) |
 | `NEXT_PUBLIC_BRAND_NAME` | e.g. `Customer` → "Customer Access" |
 | `NEXT_PUBLIC_BRAND_ORGANIZATION` | footer legal name (optional) |
 | `NEXT_PUBLIC_BRAND_LOGO`, `NEXT_PUBLIC_BRAND_AUTH_BACKGROUND` | a path under `/public` or an https URL (optional) |
-| `INVITE_APP_URL` | leave unset: invitations land in this Access |
+| `INVITE_APP_URL` | leave unset: invitations land in this Access. Only the customer's own Stock origin is accepted |
+| `NEXT_PUBLIC_AUTH_COOKIE_MODE` | leave unset (host-only cookies); `shared` only with a dedicated customer domain in `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN` |
+
+`app-env` prints the first rows. Each environment (production, a preview environment) is its own build with its own origin: a build answers 400 on any other host. A missing or conflicting value fails the build; full rules in [Access deployment](access-deployment.md).
 
 Without branding variables the app is neutral ("Access"); it never shows Rhino's brand. A bad branding value fails the build. Never put a customer's Access under `*.app.rhinoautoglass.mx`: auth-ui shares session cookies across that zone with every Rhino app.
 
@@ -113,5 +124,5 @@ After a release that adds an Access migration, for each customer: `plan`, then `
 ## How it is tested
 
 - `npm test` (`tests/hosted.test.ts`) checks every refusal, all before any connection: protected projects, missing confirmation, foreign database URLs, the transaction pooler, the Rhino profile, bad installation files and a foreign Management API address. It also runs `auth-apply` / `auth-check` against a loopback stand-in for the Management API.
-- `npm run test:integration` installs local environment b through `access-hosted.sh`, the way a customer project is installed, from a clean copy made by `scripts/db/distribution.sh`, and environment a through the local runner. The two catalog snapshots must be identical. `tests/integration/hosted.test.ts` then checks `plan`, `verify`, idempotent re-provisioning and the single first administrator. `tests/integration/invite.test.ts` follows a real invitation email from the repository's templates through `/auth/callback` to a chosen password.
+- `npm run test:integration` installs local environment b through `access-hosted.sh`, the way a customer project is installed, from a clean copy made by `scripts/db/distribution.sh`, and environment a through the local runner. The two catalog snapshots must be identical. `tests/integration/hosted.test.ts` then checks `plan`, `verify`, idempotent re-provisioning and the single first administrator. `tests/integration/invite.test.ts` follows a real invitation email from the repository's templates through `/auth/callback` to a chosen password, and `tests/integration/deployment.test.ts` covers recovery, expiry, sign-out, the Stock invitation target and refused targets with each stack's own deployment identity.
 - Not tested here: a real hosted project and the real Management API, which needs a paid Supabase project. Do the first customer installation with `plan` and `auth-check` at every step.

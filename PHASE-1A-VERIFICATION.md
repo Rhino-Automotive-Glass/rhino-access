@@ -222,3 +222,5 @@ Results: `npm test` 62/62; `npm run test:db` passed; `npm run test:integration` 
 - Stock, harness patched, installer unmodified: a clean rebuild and its verification and security checks passed, with 2 Access and 3 Stock records in the shared ledger. With the ledger file removed from a copy of Access, the harness stopped instead of installing without it.
 
 **Still open.** Both consumers need the changes in the hand-off, and Platform needs a reviewed repin. Until then Platform cannot build an Access installation from this branch, and Stock's harness installs without the shared ledger. No hosted project was used.
+
+**Resolved since (checked 2026-12-26).** Both consumers adopted the contract: Platform `d1df2de`, with rhino-access `f1372c2` and the ledger file's sha256 pinned (merged in `7a588d0`), and Stock `b54a26c`. See `docs/platform/phase-1c-handoff.md`, §8.

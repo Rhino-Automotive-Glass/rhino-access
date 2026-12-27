@@ -13,6 +13,10 @@
  *
  * Individual variables override the profile. The variables are read with
  * literal names so Next inlines them into client components.
+ *
+ * Branding is looks only: it never decides access, cookies, redirects or which
+ * apps exist. app/lib/installation.ts checks it against the installation (the
+ * rhino profile and Rhino's images belong to the rhino installation alone).
  */
 export interface Branding {
   /** Short brand, e.g. "Rhino"; null when neutral. */
@@ -24,6 +28,8 @@ export interface Branding {
   /** Logo; null shows a neutral mark. */
   logo: string | null;
   authBackground: string;
+  /** Tab icon: the profile's, else the logo, else a neutral mark. */
+  icon: string;
 }
 
 interface BrandInput {
@@ -34,21 +40,28 @@ interface BrandInput {
   authBackground?: string;
 }
 
-const PROFILES: Record<string, Omit<Branding, 'productName'>> = {
+type Profile = Omit<Branding, 'productName' | 'icon'> & { icon?: string };
+
+const PROFILES: Record<string, Profile> = {
   rhino: {
     name: 'Rhino',
     organization: 'Rhino Automotive Glass',
     logo: '/rhino-logo.png',
     authBackground: '/parabrisas-medallones-van-camioneta-autobuses.webp',
+    // The tab icon Rhino has always had (formerly app/favicon.ico).
+    icon: '/favicon.ico',
   },
 };
 
-const NEUTRAL: Omit<Branding, 'productName'> = {
+const NEUTRAL: Profile = {
   name: null,
   organization: null,
   logo: null,
   authBackground: '/branding/auth-background.svg',
 };
+
+/** The neutral mark of BrandMark, as the tab icon of an installation without a logo. */
+export const NEUTRAL_ICON = '/branding/icon.svg';
 
 function text(value: string | undefined, label: string): string | undefined {
   const trimmed = value?.trim();
@@ -78,12 +91,15 @@ export function resolveBranding(input: BrandInput): Branding {
     base = profile;
   }
   const name = text(input.name, 'NEXT_PUBLIC_BRAND_NAME') ?? base.name;
+  const customLogo = imageSource(input.logo, 'NEXT_PUBLIC_BRAND_LOGO');
+  const logo = customLogo ?? base.logo;
   return {
     name,
     productName: name ? `${name} Access` : 'Access',
     organization: text(input.organization, 'NEXT_PUBLIC_BRAND_ORGANIZATION') ?? base.organization,
-    logo: imageSource(input.logo, 'NEXT_PUBLIC_BRAND_LOGO') ?? base.logo,
+    logo,
     authBackground: imageSource(input.authBackground, 'NEXT_PUBLIC_BRAND_AUTH_BACKGROUND') ?? base.authBackground,
+    icon: (customLogo ? undefined : base.icon) ?? logo ?? NEUTRAL_ICON,
   };
 }
 

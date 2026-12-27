@@ -1,16 +1,11 @@
-// Session refresh and page redirects come from @rhino-automotive-glass/auth-ui.
-// Guest-only pages (/login, /signup, /forgot-password) send signed-in users to
-// /; /auth/* is open; /reset-password is open signed out and, signed in, only
-// right after a recovery or invite link; every other page needs sign-in.
-import { createAuthProxy } from '@rhino-automotive-glass/auth-ui/server'
+// The proxy itself is app/lib/auth/proxy.ts (unit-tested there). Next.js
+// reads `config` statically, so the matcher stays in this file.
+import type { NextRequest } from 'next/server'
+import { proxy as accessProxy } from '@/app/lib/auth/proxy'
 
-export const proxy = createAuthProxy({
-  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  supabaseKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-  // API routes check the session themselves (requireAuth / requirePermission)
-  // and answer 401/403 JSON, which a redirect to /login would break.
-  isProtected: (path) => !path.startsWith('/api/'),
-})
+export function proxy(request: NextRequest) {
+  return accessProxy(request)
+}
 
 export const config = {
   // Static images excluded: the AuthLayout background must load signed out.

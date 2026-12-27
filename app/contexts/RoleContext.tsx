@@ -10,6 +10,7 @@ import {
   ReactNode,
 } from 'react';
 import { createClient } from '@/app/lib/supabase/client';
+import { getInstallation } from '@/app/lib/installation';
 import { hasPermission as checkPermission } from '@/app/lib/rbac/permissions';
 import type { ConnectedApp, Role, Permission } from '@/app/lib/rbac/types';
 
@@ -62,7 +63,8 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   const clearSession = useCallback(async () => {
     setIsLoading(true);
     try {
-      await supabase.auth.signOut();
+      const scope = getInstallation().signOutScope;
+      await supabase.auth.signOut(scope ? { scope } : undefined);
       await fetch('/api/auth/signout', {
         method: 'POST',
         credentials: 'same-origin',

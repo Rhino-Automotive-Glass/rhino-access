@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/app/lib/rbac/apiMiddleware';
 import { getFallbackAppMetadata, sortApps } from '@/app/lib/rbac/permissions';
+import { getInstallation, trustedAppUrl } from '@/app/lib/installation';
 import type { ConnectedApp, Permission } from '@/app/lib/rbac/types';
 
 export async function GET(request: NextRequest) {
@@ -37,9 +38,15 @@ export async function GET(request: NextRequest) {
     console.error('connected_apps read failed:', appsError.message);
   }
 
+  // A URL leaves this route only when it is this installation's own origin
+  // for that app (Installation.apps): a stored URL that is wrong, foreign or
+  // belongs to an app outside the installation is dropped here, and the
+  // launcher checks again.
+  const installation = getInstallation();
   const appMap = new Map<string, ConnectedApp>();
   for (const app of (appsError ? [] : appRows ?? []) as ConnectedApp[]) {
-    appMap.set(app.key, app);
+    const url = trustedAppUrl(installation, app.key, app.url);
+    appMap.set(app.key, { ...app, url, ...(app.url && !url ? { link_refused: true } : {}) });
   }
 
   // Apps with permissions but no registry row get display metadata only.
