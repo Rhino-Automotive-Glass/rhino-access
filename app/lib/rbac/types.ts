@@ -32,6 +32,11 @@ export interface ConnectedApp {
   color: string;
   sort_order: number;
   is_active: boolean;
+  /**
+   * /api/me/permissions only: true when a stored URL was dropped because it
+   * is not this installation's origin for the app (url is then null).
+   */
+  link_refused?: boolean;
 }
 
 export interface UserWithRole {

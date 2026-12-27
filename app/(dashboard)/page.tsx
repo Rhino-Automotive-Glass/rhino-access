@@ -6,10 +6,10 @@ import RoleBadge from '@/app/components/ui/RoleBadge';
 import AppCard from '@/app/components/launcher/AppCard';
 import { getLauncherApps, sortActions } from '@/app/lib/launcher/apps';
 import { branding } from '@/app/lib/branding';
+import { getInstallation, trustedAppUrl } from '@/app/lib/installation';
 import {
   formatAppName,
   getAppMetadata,
-  safeExternalUrl,
 } from '@/app/lib/rbac/permissions';
 
 const ADMIN_TILES = [
@@ -98,7 +98,8 @@ export default function HomePage() {
     );
   }
 
-  const launcherApps = getLauncherApps(apps, permissions);
+  const installation = getInstallation();
+  const launcherApps = getLauncherApps(apps, permissions, installation);
   const adminTiles = ADMIN_TILES.filter((tile) =>
     hasPermission(tile.permission.app, tile.permission.action)
   );
@@ -131,8 +132,8 @@ export default function HomePage() {
 
         {launcherApps.length > 0 ? (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {launcherApps.map(({ app, actions }, i) => (
-              <AppCard key={app.key} app={app} actions={actions} index={i} />
+            {launcherApps.map((entry, i) => (
+              <AppCard key={entry.app.key} entry={entry} index={i} />
             ))}
           </div>
         ) : (
@@ -227,7 +228,9 @@ export default function HomePage() {
                 {Object.entries(permsByApp).map(([app, byResource]) => {
                   const appInfo = getAppMetadata(apps, app);
                   const showResourceLabels = Object.keys(byResource).length > 1;
-                  const href = appInfo.is_active ? safeExternalUrl(appInfo.url) : null;
+                  // Same rule as the launcher: active, and only to this
+                  // installation's own origin for the app.
+                  const href = appInfo.is_active ? trustedAppUrl(installation, app, appInfo.url) : null;
                   return (
                     <div key={app}>
                       <div className="flex items-center gap-2">

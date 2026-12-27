@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useRole } from '@/app/contexts/RoleContext';
-import { safeExternalUrl } from '@/app/lib/rbac/permissions';
+import { getInstallation, isInstalledApp, trustedAppUrl } from '@/app/lib/installation';
 import type { ConnectedApp } from '@/app/lib/rbac/types';
 
 interface AppSummary extends ConnectedApp {
@@ -34,6 +34,7 @@ export default function AppsPage() {
   }, []);
 
   if (authLoading || !hasPermission('access', 'manage_users')) return null;
+  const installation = getInstallation();
 
   return (
     <main>
@@ -41,7 +42,7 @@ export default function AppsPage() {
         <div className="mb-6">
           <h1 className="text-3xl font-bold text-white">Connected Apps</h1>
           <p className="text-slate-300 mt-1">
-            Overview of apps sharing this Supabase project
+            Apps registered in this installation&apos;s project
           </p>
         </div>
 
@@ -53,8 +54,12 @@ export default function AppsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {summaries.map((app) => {
               // Inactive apps stay unlinked — the badge says they are not in
-              // service, so offering a way in would contradict it.
-              const href = app.is_active ? safeExternalUrl(app.url) : null;
+              // service, so offering a way in would contradict it. Active
+              // apps link only to this installation's own origin for them;
+              // the stored URL is shown, never followed, otherwise.
+              const installed = isInstalledApp(installation, app.key);
+              const href = app.is_active ? trustedAppUrl(installation, app.key, app.url) : null;
+              const untrusted = installed && !!app.url && !trustedAppUrl(installation, app.key, app.url);
 
               return (
               <div key={app.key} className="card card-hover p-6">
@@ -73,6 +78,16 @@ export default function AppsPage() {
                     {!app.is_active && (
                       <span className="text-xs font-medium text-slate-400">
                         Inactive
+                      </span>
+                    )}
+                    {!installed && (
+                      <span className="block text-xs font-medium text-slate-400">
+                        Not part of this installation: hidden from the launcher
+                      </span>
+                    )}
+                    {untrusted && (
+                      <span className="block text-xs font-medium text-amber-300/90">
+                        Its address is not this installation&apos;s: not linked
                       </span>
                     )}
                   </div>

@@ -9,6 +9,10 @@ import { PUT as password } from '@/app/api/admin/users/[userId]/password/route';
 import { DELETE as remove } from '@/app/api/admin/users/[userId]/route';
 import { GET as readOverrides, PUT as overrides } from '@/app/api/admin/users/[userId]/permissions/route';
 import { updateUserPermissionsSchema } from '@/app/lib/validations/schemas';
+import { CUSTOMER_C, CUSTOMER_T, PROJECT, RHINO_LEGACY, sessionCookieName, setEnv, withEnv } from './fixtures/installation';
+
+// Rhino's explicit compatibility configuration unless a test says otherwise.
+setEnv(RHINO_LEGACY);
 
 const actor = '10000000-0000-4000-8000-000000000001';
 const userId = '10000000-0000-4000-8000-000000000002';
@@ -25,16 +29,14 @@ function request(payload: unknown = body) {
 // Exercise both real Supabase clients with fake sessions and intercepted fetch.
 // Any unexpected endpoint fails the test without reaching the network.
 function fixture(t: TestContext, responses: Record<string, unknown>) {
-  process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://fixture.supabase.co';
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'public-test-key';
-  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-test-key';
+  setEnv(PROJECT);
   const session = {
     access_token: 'test-access', refresh_token: 'test-refresh',
     expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: actor },
   };
   t.mock.method(nextHeaders, 'headers', async () => new Headers());
   t.mock.method(nextHeaders, 'cookies', async () => ({
-    getAll: () => [{ name: 'sb-fixture-auth-token', value: JSON.stringify(session) }],
+    getAll: () => [{ name: sessionCookieName(), value: JSON.stringify(session) }],
   }));
   const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
@@ -190,25 +192,18 @@ for (const success of [false, true]) {
 }
 
 // Where the invite link points comes from this installation's configuration.
-function withEnv(t: TestContext, values: Record<string, string | undefined>) {
-  const saved = Object.fromEntries(Object.keys(values).map((k) => [k, process.env[k]]));
-  for (const [k, v] of Object.entries(values)) {
-    if (v === undefined) delete process.env[k]; else process.env[k] = v;
-  }
-  t.after(() => {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k]; else process.env[k] = v;
-    }
-  });
-}
-
-for (const [label, inviteApp, expected] of [
-  ['lands on this installation by default', undefined, 'https://access.customer.test/auth/callback'],
-  ['lands on the configured app', 'https://code.app.rhinoautoglass.mx', 'https://code.app.rhinoautoglass.mx/auth/callback'],
-  ['ignores a trailing slash', 'https://other.customer.test/', 'https://other.customer.test/auth/callback'],
+// INVITE_APP_URL is honoured only for an enabled app of the same
+// installation (Phase 2A): before, any https origin was accepted.
+for (const [label, installation, inviteApp, expected] of [
+  ['lands on this installation by default', CUSTOMER_T, undefined, 'https://access.customer.test/auth/callback'],
+  ['lands on the installation\'s Stock when configured', CUSTOMER_T, 'https://stock.customer.test', 'https://stock.customer.test/auth/callback'],
+  ['ignores a trailing slash', CUSTOMER_T, 'https://stock.customer.test/', 'https://stock.customer.test/auth/callback'],
+  ['lands on Access only, without Stock', CUSTOMER_C, undefined, 'https://access.customer-c.test/auth/callback'],
+  ['keeps Rhino\'s mapped Rhino Code target', { ...RHINO_LEGACY, NEXT_PUBLIC_SITE_URL: 'https://app.rhinoautoglass.mx' },
+    'https://code.app.rhinoautoglass.mx', 'https://code.app.rhinoautoglass.mx/auth/callback'],
 ] as const) {
   test('invitation ' + label, async (t) => {
-    withEnv(t, { NEXT_PUBLIC_SITE_URL: 'https://access.customer.test', INVITE_APP_URL: inviteApp });
+    withEnv(t, { ...installation, INVITE_APP_URL: inviteApp });
     let redirectTo: string | null = null;
     fixture(t, {
       'GET /rest/v1/roles': { id: roleId, hierarchy_level: 10 },
@@ -225,10 +220,22 @@ for (const [label, inviteApp, expected] of [
   });
 }
 
-for (const bad of ['code.app.example.test', 'http://code.example.test', 'https://code.example.test/auth/callback',
-  'https://code.example.test/?x=1', 'https://code.example.test/#x', 'https://user:pw@code.example.test']) {
-  test('misconfigured INVITE_APP_URL sends no invitation: ' + bad, async (t) => {
-    withEnv(t, { NEXT_PUBLIC_SITE_URL: 'https://access.customer.test', INVITE_APP_URL: bad });
+for (const [installation, bad] of [
+  ...['code.app.example.test', 'http://code.example.test', 'https://code.example.test/auth/callback',
+    'https://code.example.test/?x=1', 'https://code.example.test/#x', 'https://user:pw@code.example.test',
+    'https://stock.customer.test/auth/callback', 'https://user:pw@stock.customer.test',
+    // Not an app of this installation: another customer's, Rhino's, or any other origin.
+    'https://other.customer.test', 'https://code.app.rhinoautoglass.mx', 'https://stock.customer-c.test']
+    .map((value) => [CUSTOMER_T, value] as const),
+  // Stock is not part of an Access-only installation.
+  [CUSTOMER_C, 'https://stock.customer.test'] as const,
+  // Rhino: only its mapped apps that run the callback, never a loopback or the public site.
+  [RHINO_LEGACY, 'http://localhost:3001'] as const,
+  [RHINO_LEGACY, 'https://rhinoautoglass.mx'] as const,
+  [RHINO_LEGACY, 'https://other.customer.test'] as const,
+]) {
+  test(`misconfigured INVITE_APP_URL sends no invitation: ${installation.NEXT_PUBLIC_CUSTOMER_ID} ${bad}`, async (t) => {
+    withEnv(t, { ...installation, INVITE_APP_URL: bad });
     t.mock.method(console, 'error', () => {});
     const calls = fixture(t, { 'GET /rest/v1/roles': { id: roleId, hierarchy_level: 10 } });
     const response = await invite(request(inviteBody));

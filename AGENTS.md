@@ -4,12 +4,15 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-Rhino Access is the centralized User & Permission Management hub for the Rhino app ecosystem. It manages users, roles, and fine-grained permissions across 4 apps sharing a single Supabase project:
+Rhino Access is the centralized User & Permission Management hub for the Rhino app ecosystem. It manages users, roles, and fine-grained permissions across the Rhino apps sharing a single Supabase project:
 
-- **Rhino Access** (this app) — admin hub at rhino-access.vercel.app
-- **Rhino Origin** — origin sheets/formats at rhino-origin.vercel.app
-- **Rhino Code** — product codes/descriptions at rhino-product-code-description.vercel.app
-- **Rhino Stock** — inventory at rhino-stock.vercel.app
+- **Rhino Access** (this app) — admin hub at app.rhinoautoglass.mx (Vercel project `rhino-access`; merging to `main` deploys it)
+- **Rhino Origin** — origin sheets/formats at origin.app.rhinoautoglass.mx
+- **Rhino Code** — product codes/descriptions at code.app.rhinoautoglass.mx
+- **Rhino Stock** — inventory at stock.app.rhinoautoglass.mx
+- Also Rhino Plan (plan.app.rhinoautoglass.mx) and Rhino Catalog (catalog.app.rhinoautoglass.mx). The old `*.vercel.app` addresses still redirect and must never be removed (CLAUDE.md, Project Overview)
+
+**Preview deployments** use the same Supabase variables as Production, so anything done in one is real. Open them in a browser signed in to Vercel, never with `vercel curl`: it silently adds a Protection Bypass secret to the project.
 
 ## Commands
 
@@ -31,7 +34,8 @@ Copy `.env.local.example` to `.env.local`. Required values from Supabase dashboa
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable anon key
 - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-only, bypasses RLS)
-- `NEXT_PUBLIC_SITE_URL` — Optional base URL for the admin invite link. Unset on Vercel, `app/lib/auth/siteUrl.ts` uses `VERCEL_PROJECT_PRODUCTION_URL` (production domain), then `VERCEL_URL`, then `http://localhost:3000`.
+- `NEXT_PUBLIC_CUSTOMER_ID` and `NEXT_PUBLIC_AUTH_COOKIE_MODE` — Installation identity, validated at build time (`app/lib/installation.ts`); a missing or conflicting value fails the build. Rhino, local development included, uses `rhino` and `rhino-legacy`. Customer settings: `docs/platform/access-deployment.md`
+- `NEXT_PUBLIC_SITE_URL` — Customers: required, equal to `NEXT_PUBLIC_ACCESS_URL`. Rhino: optional base URL of this app. Unset on Vercel, `app/lib/auth/siteUrl.ts` uses `VERCEL_PROJECT_PRODUCTION_URL` (production domain), then `VERCEL_URL`, then `http://localhost:3000`.
 
 ## Architecture
 

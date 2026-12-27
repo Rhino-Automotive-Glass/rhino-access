@@ -183,3 +183,56 @@ test('local stacks take their Auth settings from access-db.sh, not the Managemen
   assert.equal(r.code, 1);
   assert.match(r.stderr, /Local stacks/);
 });
+
+// ── Phase 2 installation identity (customer_id, stock_url) ────────────────
+
+const phase2 = JSON.parse(readFileSync('tests/fixtures/installations/customer-example.json', 'utf8'));
+function phase2File(name: string, changes: Record<string, unknown> = {}) {
+  const path = join(dir, name + '.json');
+  writeFileSync(path, JSON.stringify({ ...phase2, ...changes }));
+  return path;
+}
+
+test('app-env prints the build settings of each app of the installation, never a key', async () => {
+  const access = await authConfig(['app-env', phase2File('p2')]);
+  assert.equal(access.code, 0, access.stderr);
+  assert.equal(access.stdout, [
+    'NEXT_PUBLIC_CUSTOMER_ID=example', 'NEXT_PUBLIC_SITE_URL=https://access.example.com',
+    'NEXT_PUBLIC_ACCESS_URL=https://access.example.com', 'NEXT_PUBLIC_STOCK_URL=https://stock.example.com',
+    `NEXT_PUBLIC_SUPABASE_URL=https://${ref}.supabase.co`, ''].join('\n'));
+  const stock = await authConfig(['app-env', phase2File('p2'), 'stock']);
+  assert.match(stock.stdout, /^NEXT_PUBLIC_SITE_URL=https:\/\/stock\.example\.com$/m);
+  assert.doesNotMatch(access.stdout + stock.stdout, /KEY|SECRET|smtp/i);
+
+  const accessOnly = phase2File('p2-access-only', { stock_url: undefined, redirect_urls: ['https://access.example.com/auth/callback'] });
+  const only = await authConfig(['app-env', accessOnly]);
+  assert.equal(only.code, 0, only.stderr);
+  assert.doesNotMatch(only.stdout, /STOCK/);
+  assert.equal((await authConfig(['app-env', accessOnly, 'stock'])).code, 2);
+  // Phase 1 files stay valid, but name no customer to build for.
+  assert.equal((await authConfig(['validate', installation('phase1')])).code, 0);
+  assert.match((await authConfig(['app-env', installation('phase1')])).stderr, /needs customer_id/);
+});
+
+test('Phase 2 files: the allowlist holds exactly the installation\'s callbacks', async () => {
+  for (const [changes, message] of [
+    [{ customer_id: 'Example' }, /customer_id must be/],
+    [{ customer_id: 'ex' }, /customer_id must be/],
+    [{ customer_id: 'rhino' }, /Rhino's own installation/],
+    [{ stock_url: 'https://access.example.com' }, /must differ/],
+    [{ stock_url: 'https://stock.example.com/app' }, /must be an origin/],
+    [{ stock_url: 'https://stock.app.rhinoautoglass.mx' }, /Rhino address/],
+    [{ redirect_urls: ['https://access.example.com/auth/callback'] }, /must include https:\/\/stock\.example\.com\/auth\/callback/],
+    [{ redirect_urls: [...phase2.redirect_urls, 'https://other.example.com/auth/callback'] }, /only list this installation's callbacks/],
+    [{ redirect_urls: [...phase2.redirect_urls, 'https://access.example.com/other'] }, /only list this installation's callbacks/],
+  ] as const) {
+    const r = await authConfig(['validate', phase2File('bad', changes)]);
+    assert.equal(r.code, 2, JSON.stringify(changes));
+    assert.match(r.stderr, message);
+  }
+  const ok = JSON.parse((await authConfig(['validate', phase2File('p2')])).stdout);
+  assert.deepEqual([ok.customer_id, ok.stock_url], ['example', 'https://stock.example.com']);
+  const body = JSON.parse((await authConfig(['desired', phase2File('p2')])).stdout);
+  assert.equal(body.site_url, 'https://access.example.com');
+  assert.equal(body.uri_allow_list, 'https://access.example.com/auth/callback,https://stock.example.com/auth/callback');
+});

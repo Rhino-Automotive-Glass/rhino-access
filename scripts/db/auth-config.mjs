@@ -9,6 +9,10 @@
 //   auth-config.mjs diff <installation.json> <actual.json>
 //       Compares a project's current Auth config with the desired one. Prints
 //       the keys that differ (never their values) and exits 1 if any do.
+//   auth-config.mjs app-env <installation.json> [access|stock]
+//       The non-secret build settings of that app of the installation
+//       (NEXT_PUBLIC_CUSTOMER_ID, NEXT_PUBLIC_SITE_URL, ...), as KEY=value
+//       lines. Needs customer_id; the keys come from the project's API settings.
 //   auth-config.mjs local-toml <product name> <dir>
 //       Renders the templates into <dir> (a stack's <workdir>/supabase/templates)
 //       and prints the config.toml sections that load them; the Supabase CLI
@@ -16,6 +20,10 @@
 //
 // The templates live in supabase/auth-templates/. Values never come from
 // another installation: there are no defaults for URLs.
+//
+// Phase 2 installation files add customer_id (the NEXT_PUBLIC_CUSTOMER_ID of
+// its apps) and, when the customer has Stock, stock_url. With customer_id
+// set, the allowlist holds exactly the callbacks of the installation's apps.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,7 +80,8 @@ function checkUrl(value, label, { local, origin }) {
 
 export function validate(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('installation file must be a JSON object');
-  const known = new Set(['project_ref', 'product_name', 'access_url', 'redirect_urls', 'smtp', 'email_rate_limit_per_hour']);
+  const known = new Set(['project_ref', 'product_name', 'access_url', 'redirect_urls', 'smtp', 'email_rate_limit_per_hour',
+    'customer_id', 'stock_url']);
   for (const key of Object.keys(raw)) if (!known.has(key)) fail(`unknown key "${key}"`);
   const ref = raw.project_ref;
   if (typeof ref !== 'string' || !(/^[a-z]{20}$/.test(ref) || isLocalRef(ref))) {
@@ -91,6 +100,31 @@ export function validate(raw) {
   const redirectUrls = [...new Set(raw.redirect_urls.map((u, i) => checkUrl(u, `redirect_urls[${i}]`, { local, origin: false })))];
   const ownCallback = `${accessUrl}/auth/callback`;
   if (!redirectUrls.includes(ownCallback)) fail(`redirect_urls must include ${ownCallback}`);
+  let customerId = null;
+  if (raw.customer_id !== undefined) {
+    // The rule of auth-ui's AuthDeployment, which builds the cookie names from it.
+    if (typeof raw.customer_id !== 'string' || raw.customer_id.length < 3 || raw.customer_id.length > 40
+      || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(raw.customer_id)) {
+      fail('customer_id must be a lowercase slug of 3–40 characters starting with a letter');
+    }
+    if (raw.customer_id === 'rhino') fail('customer_id rhino is Rhino\'s own installation, which is not configured here');
+    customerId = raw.customer_id;
+  }
+  let stockUrl = null;
+  if (raw.stock_url !== undefined) {
+    if (typeof raw.stock_url !== 'string') fail('stock_url must be a URL');
+    stockUrl = checkUrl(raw.stock_url, 'stock_url', { local, origin: true });
+    if (stockUrl === accessUrl) fail('stock_url must differ from access_url');
+    if (!redirectUrls.includes(`${stockUrl}/auth/callback`)) fail(`redirect_urls must include ${stockUrl}/auth/callback`);
+  }
+  if (customerId) {
+    // Every allowed redirect is an app of this installation: a link can only
+    // ever deliver its token to this customer's Access or Stock.
+    const apps = [ownCallback, ...(stockUrl ? [`${stockUrl}/auth/callback`] : [])];
+    for (const url of redirectUrls) {
+      if (!apps.includes(url)) fail(`redirect_urls may only list this installation's callbacks (${apps.join(', ')}), not ${url}`);
+    }
+  }
   let smtp = null;
   if (raw.smtp !== undefined) {
     const s = raw.smtp;
@@ -110,7 +144,8 @@ export function validate(raw) {
   }
   const rate = raw.email_rate_limit_per_hour ?? 30;
   if (!Number.isInteger(rate) || rate < 1 || rate > 1000) fail('email_rate_limit_per_hour must be between 1 and 1000');
-  return { project_ref: ref, product_name: productName.trim(), access_url: accessUrl, redirect_urls: redirectUrls, smtp, email_rate_limit_per_hour: rate };
+  return { project_ref: ref, product_name: productName.trim(), access_url: accessUrl, redirect_urls: redirectUrls, smtp,
+    email_rate_limit_per_hour: rate, customer_id: customerId, stock_url: stockUrl };
 }
 
 export function desired(config) {
@@ -151,6 +186,22 @@ function same(key, want, have) {
   return want === have;
 }
 
+/** Build settings of one app of the installation; never a key or a secret. */
+export function appEnv(config, app = 'access') {
+  if (!config.customer_id) fail('app-env needs customer_id in the installation file');
+  if (app !== 'access' && app !== 'stock') fail('app-env app must be access or stock');
+  if (app === 'stock' && !config.stock_url) fail('this installation has no stock_url');
+  const local = { 'local-a': 'http://127.0.0.1:57321', 'local-b': 'http://127.0.0.1:57421' }[config.project_ref];
+  const lines = [
+    `NEXT_PUBLIC_CUSTOMER_ID=${config.customer_id}`,
+    `NEXT_PUBLIC_SITE_URL=${app === 'stock' ? config.stock_url : config.access_url}`,
+    `NEXT_PUBLIC_ACCESS_URL=${config.access_url}`,
+    ...(config.stock_url ? [`NEXT_PUBLIC_STOCK_URL=${config.stock_url}`] : []),
+    `NEXT_PUBLIC_SUPABASE_URL=${local ?? `https://${config.project_ref}.supabase.co`}`,
+  ];
+  return lines.join('\n') + '\n';
+}
+
 export function diff(config, actual) {
   return Object.entries(desired(config)).filter(([key, want]) => !same(key, want, actual[key])).map(([key]) => key);
 }
@@ -172,6 +223,8 @@ function main([command, a, b]) {
     const keys = diff(validate(readJson(a)), readJson(b));
     for (const key of keys) process.stdout.write(`differs: ${key}\n`);
     process.exit(keys.length ? 1 : 0);
+  } else if (command === 'app-env') {
+    process.stdout.write(appEnv(validate(readJson(a)), b));
   } else if (command === 'local-toml') {
     if (!a || !b) fail('local-toml needs a product name and a directory');
     mkdirSync(b, { recursive: true });
@@ -183,7 +236,7 @@ function main([command, a, b]) {
     }
     process.stdout.write(out.join('\n'));
   } else {
-    fail('usage: auth-config.mjs validate|desired|diff|local-toml ...');
+    fail('usage: auth-config.mjs validate|desired|diff|app-env|local-toml ...');
   }
 }
 

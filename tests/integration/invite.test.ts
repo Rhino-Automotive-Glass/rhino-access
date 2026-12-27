@@ -3,44 +3,16 @@
 // chosen password. The stack loads supabase/auth-templates, the same
 // templates access-hosted.sh applies to hosted projects.
 import assert from 'node:assert/strict';
-import { test, type TestContext } from 'node:test';
-import nextHeaders from 'next/headers';
+import { test } from 'node:test';
 import { NextRequest } from 'next/server';
 import { POST as invite } from '@/app/api/admin/users/invite/route';
 import { GET as callback } from '@/app/auth/callback/route';
 import { GET as me } from '@/app/api/me/permissions/route';
 import { createClient } from '@/app/lib/supabase/server';
-import { asUser, env, jsonRequest, roleId, runId, signIn, type Env } from './helpers';
+import { asUser, browser, env, jsonRequest, mailTo, roleId, runId, sessionCookie, signIn } from './helpers';
 import { randomBytes } from 'node:crypto';
 
 const A = env('a');
-
-/** A browser's cookie jar for localhost:3000, shared by every handler call. */
-function browser(t: TestContext, e: Env) {
-  process.env.NEXT_PUBLIC_SUPABASE_URL = e.url;
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = e.anon;
-  process.env.SUPABASE_SERVICE_ROLE_KEY = e.service;
-  const jar = new Map<string, string>();
-  t.mock.method(nextHeaders, 'headers', async () => new Headers({ host: 'localhost:3000' }));
-  t.mock.method(nextHeaders, 'cookies', async () => ({
-    getAll: () => [...jar].map(([name, value]) => ({ name, value })),
-    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
-    set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (value === '' || options?.maxAge === 0) jar.delete(name); else jar.set(name, value);
-    },
-  }));
-  return jar;
-}
-
-async function inviteEmail(e: Env, to: string) {
-  for (let i = 0; i < 40; i++) {
-    const list = await (await fetch(`${e.mail}/api/v1/search?query=${encodeURIComponent('to:' + to)}`)).json();
-    const id = list.messages?.[0]?.ID;
-    if (id) return (await fetch(`${e.mail}/api/v1/message/${id}`)).json();
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error('No invitation email for ' + to);
-}
 
 test('invite: the link lands on this installation and the invitee chooses a password here', async (t) => {
   const owner = await signIn(A, A.ownerEmail, A.ownerPassword);
@@ -52,7 +24,7 @@ test('invite: the link lands on this installation and the invitee chooses a pass
   assert.equal(sent.status, 200, JSON.stringify(await sent.clone().json()));
 
   // The email: the repository's template, this installation's callback.
-  const message = await inviteEmail(A, email);
+  const message = await mailTo(A, email);
   assert.equal(message.Subject, 'Invitación a Access');
   const href = String(message.HTML).match(/href="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
   assert.ok(href, 'the email has a link');
@@ -69,7 +41,11 @@ test('invite: the link lands on this installation and the invitee chooses a pass
   const response = await callback(new NextRequest(link));
   assert.ok([302, 303, 307].includes(response.status), `callback answered ${response.status}`);
   assert.equal(new URL(response.headers.get('location')!).pathname, '/reset-password');
-  assert.ok([...jar.keys()].some((name) => name.startsWith('sb-127-auth-token')), 'session cookie set');
+  // The installation's own session cookie (Phase 2: named after the customer and its site).
+  assert.ok([...jar.keys()].some((name) => name.startsWith(sessionCookie(A))), 'session cookie set');
+  assert.match(sessionCookie(A), /^sb-local-a-[0-9a-f]{8}-auth-token$/);
+  // The set-password cookie that lets this session open /reset-password.
+  assert.match(response.headers.get('set-cookie') ?? '', /sb-local-a-[0-9a-f]{8}-set-password=[^;]+;.*HttpOnly/i);
 
   // /reset-password: the signed-in invitee sets a password with that session.
   const password = randomBytes(18).toString('base64');

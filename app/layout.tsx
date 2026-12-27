@@ -9,9 +9,12 @@ const inter = Inter({
   variable: '--font-inter',
 });
 
+// Title and tab icon come from this installation's branding only: neutral
+// installations get the neutral mark, never another installation's icon.
 export const metadata: Metadata = {
   title: branding.productName,
-  description: "User registration and permissions management",
+  description: "User and permission management",
+  icons: { icon: branding.icon },
 };
 
 export default function RootLayout({

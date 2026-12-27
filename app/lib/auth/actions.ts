@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/app/lib/supabase/server'
+import { getInstallation } from '@/app/lib/installation'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
@@ -12,9 +13,12 @@ import { redirect } from 'next/navigation'
 // on_auth_user_created; accounts created directly remain without a role until
 // an admin assigns one.
 
+// Deployment mode ends this app's session only (scope 'local'); Rhino keeps
+// Supabase's default scope, as before. See Installation.signOutScope.
 export async function signOut() {
   const supabase = await createClient()
-  await supabase.auth.signOut()
+  const scope = getInstallation().signOutScope
+  await supabase.auth.signOut(scope ? { scope } : undefined)
   revalidatePath('/', 'layout')
   redirect('/login')
 }

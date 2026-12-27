@@ -1,6 +1,7 @@
 import type { ConnectedApp, Permission } from '@/app/lib/rbac/types';
+import { isInstalledApp, trustedAppUrl, type Installation } from '@/app/lib/installation';
 
-/** Rhino Access itself: the user is already here, so it gets no launcher card. */
+/** Access itself: the user is already here, so it gets no launcher card. */
 const SELF_APP_KEY = 'access';
 
 const ACTION_ORDER = ['view', 'create', 'edit', 'delete', 'approve'];
@@ -19,19 +20,35 @@ export interface LauncherApp {
   app: ConnectedApp;
   /** Distinct actions the user holds in this app, in read order. */
   actions: string[];
+  /**
+   * The URL the card opens: the stored one, only on the installation's own
+   * origin for this app (trustedAppUrl). null renders a disabled card.
+   */
+  href: string | null;
+  /** Why there is no link: no URL stored, or a stored URL that is not this installation's. */
+  unavailable: 'no-url' | 'untrusted-url' | null;
 }
 
 /**
- * The apps a user sees on the home page: every active app (connected_apps.
- * is_active) they hold at least one permission in, except Rhino Access itself.
- * Keeps the order of `apps` (connected_apps.sort_order, as /api/me/permissions
- * returns it). Inactive apps and fallback entries for permission apps missing
- * from connected_apps never appear: activation is the installation's choice,
- * and holding a permission does not re-enable an app.
+ * The apps a user sees on the home page: every app that is
+ * - part of this installation (Installation.apps: Access and, when enabled,
+ *   Stock for a customer; Rhino's trusted mapping for Rhino),
+ * - active (connected_apps.is_active),
+ * - and in which the user holds at least one permission,
+ * except Access itself. Keeps the order of `apps` (connected_apps.sort_order,
+ * as /api/me/permissions returns it).
+ *
+ * Inactive apps, fallback entries for permission apps missing from
+ * connected_apps and registered apps outside the installation never appear:
+ * activation and the installation's settings decide, and holding a permission
+ * does not re-enable an app. A card links only to the installation's own
+ * origin for that app, whatever URL the database holds. None of this grants
+ * or removes access: the apps check permissions themselves.
  */
 export function getLauncherApps(
   apps: ConnectedApp[],
-  permissions: Permission[]
+  permissions: Permission[],
+  installation: Pick<Installation, 'apps'>
 ): LauncherApp[] {
   const actionsByApp = new Map<string, Set<string>>();
   for (const p of permissions) {
@@ -42,11 +59,16 @@ export function getLauncherApps(
   }
 
   return apps
-    .filter((app) => app.is_active && actionsByApp.has(app.key))
-    .map((app) => ({
-      app,
-      actions: [...(actionsByApp.get(app.key) ?? [])].sort(sortActions),
-    }));
+    .filter((app) => app.is_active && actionsByApp.has(app.key) && isInstalledApp(installation, app.key))
+    .map((app) => {
+      const href = trustedAppUrl(installation, app.key, app.url);
+      return {
+        app,
+        actions: [...(actionsByApp.get(app.key) ?? [])].sort(sortActions),
+        href,
+        unavailable: href ? null : app.url || app.link_refused ? 'untrusted-url' as const : 'no-url' as const,
+      };
+    });
 }
 
 /**
