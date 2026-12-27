@@ -157,7 +157,8 @@ previous build; the two variables are ignored by older builds.
 
 Requires `@rhino-automotive-glass/auth-ui` 0.10.0 (the `/deployment` entry,
 `createAuthProxy({ deployment })`, `createAuthCallbackHandler({ deployment })`
-and the screens' `deployment` prop). `package.json` requires `^0.10.0`.
+and the screens' `deployment` prop). `package.json` requires `^0.10.2`, which also
+checks that `NEXT_PUBLIC_SUPABASE_URL` is a plain origin and fits the app (local with local, hosted with hosted).
 
 ## Local testing
 
