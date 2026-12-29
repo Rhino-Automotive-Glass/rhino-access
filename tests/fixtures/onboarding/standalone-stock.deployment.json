@@ -1,0 +1,29 @@
+{
+  "deploymentVersion": 1,
+  "installation": { "id": "customer-b", "name": "Customer B" },
+  "environment": { "name": "production", "kind": "production" },
+  "supabase": {
+    "project": "bbbbbbbbbbbbbbbbbbbb",
+    "url": "https://bbbbbbbbbbbbbbbbbbbb.supabase.co",
+    "anonKey": "secret://vault/customer-b/production/supabase-anon-key",
+    "serviceRoleKey": "secret://vault/customer-b/production/supabase-service-role-key",
+    "smtp": "secret://vault/customer-b/production/smtp"
+  },
+  "auth": { "cookieMode": "host-only" },
+  "apps": {
+    "access": {
+      "origin": "https://access.customer-b.example",
+      "vercelProject": "customer-b-access",
+      "inviteApp": "stock",
+      "branding": { "name": "Bravo", "organization": "Bravo Cristales Demo" }
+    },
+    "stock": {
+      "enabled": true,
+      "origin": "https://stock.customer-b.example",
+      "branding": "inherit",
+      "productSource": "standalone",
+      "vercelProject": "customer-b-stock"
+    }
+  },
+  "admin": { "email": "admin@customer-b.example" }
+}

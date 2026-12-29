@@ -1,0 +1,29 @@
+{
+  "project_ref": "aaaaaaaaaaaaaaaaaaaa",
+  "customer_id": "customer-a",
+  "environment": "production",
+  "product_name": "Alfa",
+  "access_url": "https://access.apps.customer-a.example",
+  "stock_url": "https://stock.apps.customer-a.example",
+  "redirect_urls": [
+    "https://access.apps.customer-a.example/auth/callback",
+    "https://stock.apps.customer-a.example/auth/callback"
+  ],
+  "first_admin_email": "admin@customer-a.example",
+  "cookie_mode": "shared",
+  "cookie_domain": "apps.customer-a.example",
+  "invite_app": "access",
+  "branding": {
+    "name": "Alfa",
+    "organization": "Alfa Vidrios Demo",
+    "logo": "https://assets.customer-a.example/brand/logo.png"
+  },
+  "smtp": {
+    "host": "smtp.mail-provider.example",
+    "port": 587,
+    "user": "customer-a-mailer",
+    "admin_email": "no-reply@customer-a.example",
+    "sender_name": "Alfa"
+  },
+  "email_rate_limit_per_hour": 30
+}

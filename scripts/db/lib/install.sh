@@ -19,10 +19,25 @@ require_ledger_contract() {
     || die 'The provisioning ledger contract in supabase/module.json is not usable (above). Nothing was changed.'
 }
 
+# One installer per database. Platform (brilliant-platform-database) keeps its
+# own checkpoint of what it applied, in the schema "brilliant": a file or a
+# registration applied behind it would read as drift there. On its databases
+# this runner only reads, bootstraps the first administrator and activates
+# apps. The reverse holds too: Platform refuses a database without its
+# checkpoint.
+PLATFORM_INSTALLS='Platform installs this database (it has a brilliant schema). Apply Access files and registrations with Platform, never with this runner.'
+require_own_installer() {
+  [ "$(sql -At -c "SELECT to_regnamespace('brilliant') IS NULL")" = t ] || die "Refusing $target_label: $PLATFORM_INSTALLS"
+}
+
+# Taken by every transaction here that writes the ledger, so that two runs
+# take turns.
+LEDGER_LOCK="SELECT pg_advisory_xact_lock(hashtextextended('private.platform_migrations', 0));"
+
 # Creates the ledger, in one transaction.
 initialize_ledger() {
   [ -n "$ledger_sql" ] || require_ledger_contract
-  printf '%s\n' "$ledger_sql" | sql -1 -o /dev/null -f -
+  printf '%s\n' "$LEDGER_LOCK" "$ledger_sql" | sql -1 -o /dev/null -f -
 }
 
 checksum() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -33,8 +48,10 @@ has_ledger() {
 
 # Applies one file in its own transaction, recording it in the ledger inside
 # that same transaction: the file and its ledger row commit or fail together.
+# The checks made before are repeated inside it, under the ledger lock: another
+# run, or Platform, may have started since.
 apply_file() {
-  local module=$1 version=$2 file=$3 on_conflict=${4:-} name sum
+  local module=$1 version=$2 file=$3 on_conflict=${4:-} name sum guard
   name=$(basename "$file")
   [[ $module =~ ^[a-z0-9_:-]+$ && $version =~ ^[A-Za-z0-9_.-]+$ && $name =~ ^[A-Za-z0-9_.-]+$ ]] \
     || die "Unsafe ledger values for $file"
@@ -42,8 +59,11 @@ apply_file() {
     || die "$file must contain exactly one 'BEGIN;' line and one 'COMMIT;' line"
   sum=$(checksum "$file")
   note "Applying $module $version ($name)"
-  awk -v row="INSERT INTO private.platform_migrations (module, version, name, checksum) VALUES ('$module', '$version', '$name', '$sum') $on_conflict;" \
-    '$0 == "COMMIT;" { print row } { print }' "$file" | sql -o /dev/null
+  guard="$LEDGER_LOCK DO \$one_installer\$ BEGIN IF to_regnamespace('brilliant') IS NOT NULL THEN RAISE EXCEPTION '$PLATFORM_INSTALLS'; END IF;"
+  [ -n "$on_conflict" ] || guard="$guard IF EXISTS (SELECT FROM private.platform_migrations WHERE module = '$module' AND version = '$version') THEN RAISE EXCEPTION '$module $version was just applied by another run. Nothing was applied twice: run this command again.'; END IF;"
+  guard="$guard END \$one_installer\$;"
+  awk -v guard="$guard" -v row="INSERT INTO private.platform_migrations (module, version, name, checksum) VALUES ('$module', '$version', '$name', '$sum') $on_conflict;" \
+    '$0 == "COMMIT;" { print row } { print } $0 == "BEGIN;" { print guard }' "$file" | sql -o /dev/null
 }
 
 # Checks the ledger against the install plan. Prints the plan entries still
@@ -84,6 +104,7 @@ require_empty_or_ledger() {
 install_access() {
   local url=$1 pending
   require_ledger_contract
+  require_own_installer
   require_empty_or_ledger
   has_ledger || initialize_ledger
   pending=$(pending_plan)
@@ -116,6 +137,7 @@ require_installed() {
 register_target() {
   local target=$1 file module
   [ -n "$target" ] || die 'register needs a profile name or a .sql file'
+  require_own_installer
   require_installed
   if [[ $target =~ ^[a-z_]+$ ]] && [ -f "supabase/registrations/$target.sql" ]; then
     file="supabase/registrations/$target.sql" module="profile:$target"
@@ -124,28 +146,64 @@ register_target() {
   else
     die "No registration profile or file '$target'"
   fi
+  # Stock's installer registers Stock and records it as module "stock". A
+  # second record of the same registration here would never be checked there.
+  if grep -q "'stock'" "$file" && [ "$(sql -At -c "SELECT count(*) FROM private.platform_migrations WHERE module = 'stock'")" != 0 ]; then
+    die "Stock records its own registration in $target_label. Repeat it with Stock's installer, not here."
+  fi
   apply_file "$module" current "$file" \
     'ON CONFLICT (module, version) DO UPDATE SET checksum = EXCLUDED.checksum, name = EXCLUDED.name, applied_at = now()'
   sql -o /dev/null -c "NOTIFY pgrst, 'reload schema'"
 }
 
+# Makes one existing Auth user the first administrator, through Access's own
+# private.access_bootstrap_first_administrator, which matches the id and the
+# address, locks out concurrent attempts, allows it once and writes the audit
+# record. Added here, in the same transaction: the address must be confirmed,
+# and repeating a bootstrap that already succeeded for this same person reports
+# "unchanged" instead of failing, so a lost answer can be settled by running it
+# again. Prints one JSON object with the status, created or unchanged.
 bootstrap_admin() {
   local email=$1 uid=$2
   [ -n "$email" ] && [ -n "$uid" ] || die 'first-admin needs --email and --user-id'
-  [[ $uid =~ ^[0-9a-fA-F-]{36}$ ]] || die 'user id must be a UUID'
+  [[ $uid =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || die 'user id must be a UUID'
   require_installed
   sql -At -v email="$email" -v uid="$uid" <<'SQL'
-SELECT private.access_bootstrap_first_administrator(:'email', :'uid'::uuid);
+BEGIN;
+\o /dev/null
+-- The function's own locks, taken first: what is read below stays true until it runs.
+SELECT pg_advisory_xact_lock(hashtextextended('access.first_administrator', 0));
+LOCK TABLE public.user_roles IN SHARE ROW EXCLUSIVE MODE;
+\o
+SELECT u.id IS NOT NULL AND u.email_confirmed_at IS NULL AS unconfirmed,
+       u.id IS NOT NULL AND EXISTS (
+         SELECT FROM public.user_roles ur JOIN public.roles r ON r.id = ur.role_id
+         WHERE ur.user_id = u.id AND r.name = 'super_admin'
+       ) AND EXISTS (
+         SELECT FROM public.audit_logs a
+         WHERE a.resource_type = 'first_administrator' AND a.resource_id::text = u.id::text
+       ) AS done
+FROM (SELECT 1) one LEFT JOIN auth.users u
+  ON u.id = :'uid'::uuid AND lower(u.email) = lower(btrim(:'email')) AND u.deleted_at IS NULL \gset
+\if :done
+  SELECT jsonb_build_object('status', 'unchanged', 'user_id', :'uid'::uuid, 'role', 'super_admin');
+\elif :unconfirmed
+  DO $$ BEGIN RAISE EXCEPTION 'This person has not confirmed that e-mail address yet. Nothing was changed.'; END $$;
+\else
+  SELECT private.access_bootstrap_first_administrator(:'email', :'uid'::uuid) || jsonb_build_object('status', 'created');
+\endif
+COMMIT;
 SQL
 }
 
-# Shows (true) or hides (false) a registered app; optionally sets its URL.
+# Shows (true) or hides (false) a registered app; optionally sets its URL, in
+# the same transaction.
 set_app_active() {
   local key=$1 active=$2 url=${3:-} set_url=0
   [[ $key =~ ^[a-z][a-z0-9_]*$ ]] || die 'needs an application key'
   require_installed
   [ "$active" = false ] || [ -z "$url" ] || set_url=1
-  sql -At -v key="$key" -v active="$active" -v url="$url" -v set_url="$set_url" <<'SQL'
+  sql -1 -At -v key="$key" -v active="$active" -v url="$url" -v set_url="$set_url" <<'SQL'
 \o /dev/null
 SELECT private.access_set_app_url(:'key', :'url') WHERE :'set_url' = '1';
 SELECT private.access_set_app_active(:'key', :'active'::boolean);

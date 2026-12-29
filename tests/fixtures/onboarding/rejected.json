@@ -1,0 +1,616 @@
+{
+  "description": "Each case is <base>.deployment.json and <base>.operator.json with one change (JSON merge patch: null removes a field). onboarding.mjs check must refuse it with this code and field.",
+  "cases": [
+    {
+      "name": "another deployment version",
+      "base": "access-only",
+      "deployment": {
+        "deploymentVersion": 2
+      },
+      "code": "deployment-version",
+      "field": "deploymentVersion"
+    },
+    {
+      "name": "an unknown field",
+      "base": "access-only",
+      "deployment": {
+        "apps": {
+          "access": {
+            "url": "https://access.customer-c.example"
+          }
+        }
+      },
+      "code": "deployment-field",
+      "field": "apps.access"
+    },
+    {
+      "name": "the existing Rhino installation",
+      "base": "access-only",
+      "deployment": {
+        "installation": {
+          "id": "rhino",
+          "compatibility": "rhino-legacy"
+        },
+        "auth": {
+          "cookieMode": "rhino-legacy"
+        }
+      },
+      "code": "rhino-protected",
+      "field": "installation.id"
+    },
+    {
+      "name": "Rhino compatibility for a customer",
+      "base": "access-only",
+      "deployment": {
+        "installation": {
+          "compatibility": "rhino-legacy"
+        }
+      },
+      "code": "rhino-protected",
+      "field": "installation.compatibility"
+    },
+    {
+      "name": "the shared Rhino project",
+      "base": "access-only",
+      "deployment": {
+        "supabase": {
+          "project": "uzgomevojvzdzfunjhdr",
+          "url": "https://uzgomevojvzdzfunjhdr.supabase.co"
+        }
+      },
+      "code": "project-protected",
+      "field": "supabase.project"
+    },
+    {
+      "name": "no project reference",
+      "base": "access-only",
+      "deployment": {
+        "supabase": {
+          "project": null
+        }
+      },
+      "code": "deployment-field",
+      "field": "supabase.project"
+    },
+    {
+      "name": "an API address of another project",
+      "base": "access-only",
+      "deployment": {
+        "supabase": {
+          "url": "https://dddddddddddddddddddd.supabase.co"
+        }
+      },
+      "code": "project-mismatch",
+      "field": "supabase.url"
+    },
+    {
+      "name": "a secret instead of its reference",
+      "base": "access-only",
+      "deployment": {
+        "supabase": {
+          "serviceRoleKey": "sb_secret_synthetic_value"
+        }
+      },
+      "code": "secret-reference",
+      "field": "supabase.serviceRoleKey"
+    },
+    {
+      "name": "no reference for the SMTP password",
+      "base": "access-only",
+      "deployment": {
+        "supabase": {
+          "smtp": null
+        }
+      },
+      "code": "secret-reference",
+      "field": "supabase.smtp"
+    },
+    {
+      "name": "an origin with a path",
+      "base": "access-only",
+      "deployment": {
+        "apps": {
+          "access": {
+            "origin": "https://access.customer-c.example/app"
+          }
+        }
+      },
+      "code": "origin",
+      "field": "apps.access.origin"
+    },
+    {
+      "name": "an origin with a trailing slash",
+      "base": "access-only",
+      "deployment": {
+        "apps": {
+          "access": {
+            "origin": "https://access.customer-c.example/"
+          }
+        }
+      },
+      "code": "origin",
+      "field": "apps.access.origin"
+    },
+    {
+      "name": "a plain http origin",
+      "base": "access-only",
+      "deployment": {
+        "apps": {
+          "access": {
+            "origin": "http://access.customer-c.example"
+          }
+        }
+      },
+      "code": "origin",
+      "field": "apps.access.origin"
+    },
+    {
+      "name": "a loopback origin in production",
+      "base": "access-only",
+      "deployment": {
+        "apps": {
+          "access": {
+            "origin": "https://localhost"
+          }
+        }
+      },
+      "code": "origin",
+      "field": "apps.access.origin"
+    },
+    {
+      "name": "a wildcard origin",
+      "base": "standalone-stock",
+      "deployment": {
+        "apps": {
+          "stock": {
+            "origin": "https://*.customer-b.example"
+          }
+        }
+      },
+      "code": "origin",
+      "field": "apps.stock.origin"
+    },
+    {
+      "name": "a Rhino address",
+      "base": "standalone-stock",
+      "deployment": {
+        "apps": {
+          "stock": {
+            "origin": "https://stock.app.rhinoautoglass.mx"
+          }
+        }
+      },
+      "code": "rhino-protected",
+      "field": "apps.stock.origin"
+    },
+    {
+      "name": "Stock on Access's origin",
+      "base": "standalone-stock",
+      "deployment": {
+        "apps": {
+          "stock": {
+            "origin": "https://access.customer-b.example"
+          }
+        }
+      },
+      "code": "origin",
+      "field": "apps.stock.origin"
+    },
+    {
+      "name": "Stock neither enabled nor disabled",
+      "base": "access-only",
+      "deployment": {
+        "apps": {
+          "stock": {
+            "enabled": null
+          }
+        }
+      },
+      "code": "deployment-field",
+      "field": "apps.stock.enabled"
+    },
+    {
+      "name": "enabled Stock without an origin",
+      "base": "standalone-stock",
+      "deployment": {
+        "apps": {
+          "stock": {
+            "origin": null
+          }
+        }
+      },
+      "code": "origin",
+      "field": "apps.stock.origin"
+    },
+    {
+      "name": "invitations to Stock without Stock",
+      "base": "access-only",
+      "deployment": {
+        "apps": {
+          "access": {
+            "inviteApp": "stock"
+          }
+        }
+      },
+      "code": "invite-app",
+      "field": "apps.access.inviteApp"
+    },
+    {
+      "name": "invitations to another app",
+      "base": "standalone-stock",
+      "deployment": {
+        "apps": {
+          "access": {
+            "inviteApp": "code"
+          }
+        }
+      },
+      "code": "invite-app",
+      "field": "apps.access.inviteApp"
+    },
+    {
+      "name": "no cookie mode",
+      "base": "access-only",
+      "deployment": {
+        "auth": {
+          "cookieMode": null
+        }
+      },
+      "code": "cookies",
+      "field": "auth.cookieMode"
+    },
+    {
+      "name": "shared cookies without a domain",
+      "base": "standalone-stock",
+      "deployment": {
+        "auth": {
+          "cookieMode": "shared"
+        }
+      },
+      "code": "cookies",
+      "field": "auth.cookieDomain"
+    },
+    {
+      "name": "a cookie domain without shared cookies",
+      "base": "standalone-stock",
+      "deployment": {
+        "auth": {
+          "cookieDomain": "apps.customer-b.example"
+        }
+      },
+      "code": "cookies",
+      "field": "auth.cookieDomain"
+    },
+    {
+      "name": "shared cookies on the public domain",
+      "base": "shared-cookies",
+      "deployment": {
+        "auth": {
+          "cookieDomain": "customer-a.example"
+        }
+      },
+      "code": "cookies",
+      "field": "auth.cookieDomain"
+    },
+    {
+      "name": "shared cookies that miss an app",
+      "base": "shared-cookies",
+      "deployment": {
+        "apps": {
+          "stock": {
+            "origin": "https://stock.customer-a.example"
+          }
+        }
+      },
+      "code": "cookies",
+      "field": "auth.cookieDomain"
+    },
+    {
+      "name": "shared cookies on a hosting suffix",
+      "base": "shared-cookies",
+      "deployment": {
+        "auth": {
+          "cookieDomain": "customer-a.vercel.app"
+        },
+        "apps": {
+          "access": {
+            "origin": "https://access.customer-a.vercel.app"
+          },
+          "stock": {
+            "origin": "https://stock.customer-a.vercel.app"
+          }
+        }
+      },
+      "code": "cookies",
+      "field": "auth.cookieDomain"
+    },
+    {
+      "name": "shared cookies that reach the website",
+      "base": "shared-cookies",
+      "deployment": {
+        "installation": {
+          "website": "https://www.apps.customer-a.example"
+        }
+      },
+      "code": "cookies",
+      "field": "auth.cookieDomain"
+    },
+    {
+      "name": "Rhino's brand",
+      "base": "standalone-stock",
+      "deployment": {
+        "apps": {
+          "access": {
+            "branding": {
+              "name": "Rhino"
+            }
+          }
+        }
+      },
+      "code": "rhino-protected",
+      "field": "apps.access.branding.name"
+    },
+    {
+      "name": "Rhino's logo",
+      "base": "standalone-stock",
+      "deployment": {
+        "apps": {
+          "access": {
+            "branding": {
+              "logo": "/rhino-logo.png"
+            }
+          }
+        }
+      },
+      "code": "rhino-protected",
+      "field": "apps.access.branding.logo"
+    },
+    {
+      "name": "no first administrator",
+      "base": "access-only",
+      "deployment": {
+        "admin": {
+          "email": null
+        }
+      },
+      "code": "first-admin",
+      "field": "admin.email"
+    },
+    {
+      "name": "a first administrator that is not an address",
+      "base": "access-only",
+      "deployment": {
+        "admin": {
+          "email": "Admin C"
+        }
+      },
+      "code": "first-admin",
+      "field": "admin.email"
+    },
+    {
+      "name": "operator inputs of another environment",
+      "base": "access-only",
+      "operator": {
+        "deployment": "customer-c@preview"
+      },
+      "code": "environment-mismatch",
+      "field": "operator.deployment"
+    },
+    {
+      "name": "operator inputs of another customer",
+      "base": "access-only",
+      "operator": {
+        "deployment": "customer-b@production"
+      },
+      "code": "environment-mismatch",
+      "field": "operator.deployment"
+    },
+    {
+      "name": "another operator inputs version",
+      "base": "access-only",
+      "operator": {
+        "operatorInputsVersion": 2
+      },
+      "code": "operator-field",
+      "field": "operator.operatorInputsVersion"
+    },
+    {
+      "name": "an input the deployment already has",
+      "base": "access-only",
+      "operator": {
+        "accessUrl": "https://access.customer-c.example"
+      },
+      "code": "operator-field",
+      "field": "operator.accessUrl"
+    },
+    {
+      "name": "the SMTP password in the file",
+      "base": "access-only",
+      "operator": {
+        "smtp": {
+          "password": "synthetic"
+        }
+      },
+      "code": "secret-reference",
+      "field": "operator.smtp.password"
+    },
+    {
+      "name": "an SMTP address instead of a host",
+      "base": "access-only",
+      "operator": {
+        "smtp": {
+          "host": "smtps://smtp.mail-provider.example"
+        }
+      },
+      "code": "smtp",
+      "field": "operator.smtp.host"
+    },
+    {
+      "name": "an SMTP port out of range",
+      "base": "access-only",
+      "operator": {
+        "smtp": {
+          "port": 0
+        }
+      },
+      "code": "smtp",
+      "field": "operator.smtp.port"
+    },
+    {
+      "name": "a sender that is not an address",
+      "base": "access-only",
+      "operator": {
+        "smtp": {
+          "adminEmail": "Customer C <no-reply@customer-c.example>"
+        }
+      },
+      "code": "smtp",
+      "field": "operator.smtp.adminEmail"
+    },
+    {
+      "name": "a sender on Rhino's domain",
+      "base": "access-only",
+      "operator": {
+        "smtp": {
+          "adminEmail": "no-reply@rhinoautoglass.mx"
+        }
+      },
+      "code": "rhino-protected",
+      "field": "operator.smtp.adminEmail"
+    },
+    {
+      "name": "a sender name with a line break",
+      "base": "access-only",
+      "operator": {
+        "smtp": {
+          "senderName": "Customer C\r\nBcc: someone@evil.example"
+        }
+      },
+      "code": "smtp",
+      "field": "operator.smtp.senderName"
+    },
+    {
+      "name": "an email limit out of range",
+      "base": "access-only",
+      "operator": {
+        "emailRateLimitPerHour": 0
+      },
+      "code": "smtp",
+      "field": "operator.emailRateLimitPerHour"
+    },
+    {
+      "name": "an update of another environment",
+      "base": "add-stock",
+      "previous": "access-only",
+      "deployment": {
+        "environment": {
+          "name": "preview",
+          "kind": "preview"
+        }
+      },
+      "code": "environment-mismatch",
+      "field": "previous"
+    },
+    {
+      "name": "an update that moves to another project",
+      "base": "add-stock",
+      "previous": "access-only",
+      "deployment": {
+        "supabase": {
+          "project": "dddddddddddddddddddd",
+          "url": "https://dddddddddddddddddddd.supabase.co"
+        }
+      },
+      "code": "project-mismatch",
+      "field": "previous.supabase.project"
+    },
+    {
+      "name": "an update that removes Stock",
+      "base": "access-only",
+      "previous": "add-stock",
+      "deployment": {},
+      "code": "stock-removal",
+      "field": "apps.stock.enabled"
+    },
+    {
+      "name": "the mail account stated twice",
+      "base": "standalone-stock",
+      "deployment": {
+        "mail": {
+          "host": "smtp.mail-provider.example",
+          "port": 587,
+          "user": "customer-b-mailer",
+          "sender": "no-reply@customer-b.example",
+          "senderName": "Bravo"
+        }
+      },
+      "code": "operator-field",
+      "field": "operator.smtp"
+    },
+    {
+      "name": "a mail account without a port in the deployment",
+      "base": "standalone-stock",
+      "deployment": {
+        "mail": {
+          "host": "smtp.mail-provider.example",
+          "user": "customer-b-mailer",
+          "sender": "no-reply@customer-b.example",
+          "senderName": "Bravo"
+        }
+      },
+      "operator": {
+        "smtp": null
+      },
+      "code": "smtp",
+      "field": "mail.port"
+    },
+    {
+      "name": "an SMTP password in the deployment",
+      "base": "standalone-stock",
+      "deployment": {
+        "mail": {
+          "host": "smtp.mail-provider.example",
+          "port": 587,
+          "user": "customer-b-mailer",
+          "sender": "no-reply@customer-b.example",
+          "senderName": "Bravo",
+          "password": "synthetic"
+        }
+      },
+      "operator": {
+        "smtp": null
+      },
+      "code": "secret-reference",
+      "field": "mail.password"
+    },
+    {
+      "name": "a Rhino sender in the deployment",
+      "base": "standalone-stock",
+      "deployment": {
+        "mail": {
+          "host": "smtp.mail-provider.example",
+          "port": 587,
+          "user": "customer-b-mailer",
+          "sender": "no-reply@rhinoautoglass.mx",
+          "senderName": "Bravo"
+        }
+      },
+      "operator": {
+        "smtp": null
+      },
+      "code": "rhino-protected",
+      "field": "mail.sender"
+    },
+    {
+      "name": "one secret reference used twice",
+      "base": "standalone-stock",
+      "deployment": {
+        "supabase": {
+          "smtp": "secret://vault/customer-b/production/supabase-anon-key"
+        }
+      },
+      "code": "secret-reference",
+      "field": "supabase"
+    }
+  ]
+}

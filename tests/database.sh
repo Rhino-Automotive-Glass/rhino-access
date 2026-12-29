@@ -27,3 +27,4 @@ tar -C "$bundle" -cf - . | docker run --rm -i --network none --user postgres --e
   '
 
 bash tests/provisioning-ledger.sh
+bash tests/onboarding-setup.sh

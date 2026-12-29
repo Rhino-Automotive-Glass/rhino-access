@@ -1,0 +1,22 @@
+{
+  "deploymentVersion": 1,
+  "installation": { "id": "customer-b", "name": "Customer B" },
+  "environment": { "name": "local", "kind": "local" },
+  "supabase": { "project": "local" },
+  "auth": { "cookieMode": "host-only" },
+  "apps": {
+    "access": {
+      "origin": "http://localhost:3302",
+      "inviteApp": "stock",
+      "branding": { "name": "Bravo", "organization": "Bravo Cristales Demo" }
+    },
+    "stock": {
+      "enabled": true,
+      "origin": "http://localhost:3202",
+      "branding": "inherit",
+      "productSource": "standalone",
+      "labelOrigin": "http://localhost:3202"
+    }
+  },
+  "admin": { "email": "admin@customer-b.example.test" }
+}

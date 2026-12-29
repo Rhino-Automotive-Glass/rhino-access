@@ -431,8 +431,17 @@ case $command in
           bash "$dist/scripts/db/access-hosted.sh")
         "${hosted[@]}" provision --config "$ROOT/tests/fixtures/installations/local-b.json" --confirm local-b
         owner_id=$(create_auth_user "$owner_email" "$owner_password")
-        "${hosted[@]}" first-admin --config "$ROOT/tests/fixtures/installations/local-b.json" --confirm local-b \
-          --email "$owner_email" --user-id "$owner_id" >/dev/null
+        # Before the real one, attempts that must change nothing; then the real
+        # one twice at the same time, as an impatient operator would.
+        first=("${hosted[@]}" first-admin --config "$ROOT/tests/fixtures/installations/local-b.json" --confirm local-b)
+        for wrong in "someone@example.test $owner_id" "$owner_email 00000000-0000-4000-8000-000000000001"; do
+          ! "${first[@]}" --email "${wrong% *}" --user-id "${wrong#* }" >/dev/null 2>&1 || die "first-admin accepted: $wrong"
+        done
+        [ "$(sql -At -c 'SELECT count(*) FROM public.user_roles')" = 0 ] || die 'A refused first-admin assigned a role'
+        "${first[@]}" --email "$owner_email" --user-id "$owner_id" > "$dist/first.1" & attempt=$!
+        "${first[@]}" --email "$owner_email" --user-id "$owner_id" > "$dist/first.2"
+        wait "$attempt"
+        [ "$(cat "$dist"/first.? | jq -r .status | sort | tr '\n' ' ')" = 'created unchanged ' ] || die 'Two first-admin runs did not settle on one bootstrap'
       fi
       sql -At < tests/schema-snapshot.sql > "$workdir/snapshot.txt"
       upper=$(printf '%s' "$e" | tr a-z A-Z)

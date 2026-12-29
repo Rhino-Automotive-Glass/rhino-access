@@ -1,0 +1,27 @@
+{
+  "project_ref": "bbbbbbbbbbbbbbbbbbbb",
+  "customer_id": "customer-b",
+  "environment": "production",
+  "product_name": "Bravo",
+  "access_url": "https://access.customer-b.example",
+  "stock_url": "https://stock.customer-b.example",
+  "redirect_urls": [
+    "https://access.customer-b.example/auth/callback",
+    "https://stock.customer-b.example/auth/callback"
+  ],
+  "first_admin_email": "admin@customer-b.example",
+  "cookie_mode": "host-only",
+  "invite_app": "stock",
+  "branding": {
+    "name": "Bravo",
+    "organization": "Bravo Cristales Demo"
+  },
+  "smtp": {
+    "host": "smtp.mail-provider.example",
+    "port": 587,
+    "user": "customer-b-mailer",
+    "admin_email": "no-reply@customer-b.example",
+    "sender_name": "Bravo"
+  },
+  "email_rate_limit_per_hour": 30
+}

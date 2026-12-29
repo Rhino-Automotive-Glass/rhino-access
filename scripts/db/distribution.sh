@@ -31,6 +31,7 @@ scripts/db/distribution.sh
 scripts/db/emit-install.sh
 scripts/db/install-plan.sh
 scripts/db/ledger-contract.mjs
+scripts/db/onboarding.mjs
 scripts/db/lib/install.sh
 scripts/db/protected-projects
 supabase/auth-templates/confirmation.html

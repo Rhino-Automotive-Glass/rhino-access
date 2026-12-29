@@ -160,6 +160,8 @@ Requires `@rhino-automotive-glass/auth-ui` 0.10.0 (the `/deployment` entry,
 and the screens' `deployment` prop). `package.json` requires `^0.10.2`, which also
 checks that `NEXT_PUBLIC_SUPABASE_URL` is a plain origin and fits the app (local with local, hosted with hosted).
 
+For a customer described by a Platform deployment file, `node scripts/db/onboarding.mjs check` prints these settings and refuses a wrong combination before anything is built or configured ([Phase 4B hand-off](phase-4b-handoff.md)).
+
 ## Local testing
 
 - `npm test`: unit tests (mocked Supabase), including every refusal above.
