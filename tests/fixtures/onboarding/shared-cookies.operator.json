@@ -1,0 +1,12 @@
+{
+  "operatorInputsVersion": 1,
+  "deployment": "customer-a@production",
+  "smtp": {
+    "host": "smtp.mail-provider.example",
+    "port": 587,
+    "user": "customer-a-mailer",
+    "adminEmail": "no-reply@customer-a.example",
+    "senderName": "Alfa"
+  },
+  "emailRateLimitPerHour": 30
+}

@@ -1,0 +1,21 @@
+{
+  "deploymentVersion": 1,
+  "installation": { "id": "customer-c", "name": "Customer C" },
+  "environment": { "name": "production", "kind": "production" },
+  "supabase": {
+    "project": "cccccccccccccccccccc",
+    "url": "https://cccccccccccccccccccc.supabase.co",
+    "anonKey": "secret://vault/customer-c/production/supabase-anon-key",
+    "serviceRoleKey": "secret://vault/customer-c/production/supabase-service-role-key",
+    "smtp": "secret://vault/customer-c/production/smtp"
+  },
+  "auth": { "cookieMode": "host-only" },
+  "apps": {
+    "access": {
+      "origin": "https://access.customer-c.example",
+      "vercelProject": "customer-c-access"
+    },
+    "stock": { "enabled": false }
+  },
+  "admin": { "email": "admin@customer-c.example" }
+}

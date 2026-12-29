@@ -49,7 +49,7 @@ Rules:
 
 Holding a permission never activates an app, and a registry error never enables one (`tests/launcher.test.ts`, `tests/integration/launcher.test.ts`). Registering again after a registry row was deleted re-creates it, inactive and without a URL, and leaves the permissions as they are.
 
-Through the runner:
+Through the runner (hosted projects: `npm run db:hosted -- activate stock --config <file> --confirm <ref>`, which only accepts the installation's own address for the app and needs its permissions registered):
 
 ```sh
 npm run db:register -- path/to/module-registration.sql
